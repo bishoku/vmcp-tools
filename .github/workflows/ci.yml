@@ -35,6 +35,7 @@ jobs:
         run: |
           go mod tidy -diff
           go vet ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -scan module -C cmd/vmcp-tools
           test -z "$(gofmt -l cmd sdk internal)"
       - name: Exercise native and TinyGo paths
         run: VMCP_TEST_TINYGO=1 go test -race -count=1 ./...

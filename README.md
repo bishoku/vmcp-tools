@@ -6,7 +6,7 @@ upload the checked package to a vMCP v3 gateway through the admin console.
 
 ## Install and run the example
 
-Use Go 1.27.2 or later, TinyGo 0.45.0 and Binaryen 134.a. Put `tinygo`,
+Use Go 1.27.4 or later, TinyGo 0.45.0 and Binaryen 134.a. Put `tinygo`,
 `wasm-opt` and your Go binary directory on PATH. The CLI and SDK share a Go
 module and version. No gateway credentials are needed to build or test.
 
@@ -170,7 +170,7 @@ separate guest state for each request.
 
 TinyGo is the default for check, mock and build. Install TinyGo and wasm-opt on
 PATH or select standard Go explicitly with `--compiler go`. There is no automatic fallback. The example was tested with [TinyGo 0.45.0](https://github.com/tinygo-org/tinygo/releases/tag/v0.45.0),
-Go 1.27.2 and Binaryen 134.a. No compiler is needed on the gateway.
+Go 1.27.4 and Binaryen 134.a. No compiler is needed on the gateway.
 
 ```sh
 vmcp-tools check

@@ -149,7 +149,7 @@ func initProject(dir string) error {
 	if version == "" {
 		version = "v0.0.0"
 	}
-	mod := "module example.com/plugin\n\ngo 1.27.2\n\nrequire github.com/bishoku/vmcp-tools " + version + "\n"
+	mod := "module example.com/plugin\n\ngo 1.27.4\n\nrequire github.com/bishoku/vmcp-tools " + version + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644); err != nil {
 		return err
 	}
