@@ -60,7 +60,7 @@ func checkSource(compiler string) error {
 			continue
 		}
 		if len(p.SFiles)+len(p.SysoFiles)+len(p.CgoFiles)+len(p.CFiles)+len(p.CXXFiles) > 0 {
-			return fmt.Errorf("%s: native sources and binary objects are unsupported for pooled builds", p.ImportPath)
+			return fmt.Errorf("%s: native sources and binary objects are unsupported for plugin builds", p.ImportPath)
 		}
 		for _, file := range p.GoFiles {
 			checked++
@@ -79,7 +79,7 @@ func checkFile(path string, src any) error {
 	}
 	var issues []error
 	reject := func(n ast.Node, reason string) {
-		issues = append(issues, fmt.Errorf("%s: pooled build rejects %s", fs.Position(n.Pos()), reason))
+		issues = append(issues, fmt.Errorf("%s: plugin build rejects %s", fs.Position(n.Pos()), reason))
 	}
 	for _, imp := range f.Imports {
 		path, _ := strconv.Unquote(imp.Path.Value)

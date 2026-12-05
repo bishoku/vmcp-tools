@@ -57,16 +57,48 @@ func TestCompiledMock(t *testing.T) {
 	}
 	must("build")
 	must("mock", "--package", "plugin.vmcp")
-	// A reset that starts failing on its second use exercises both reuse
-	// across cases and enforcement of the SDK return value.
 	entry, err := os.ReadFile("entry_wasip1.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	broken := strings.Replace(string(entry), "return sdk.Reset()", "resetCount++; if resetCount > 1 { return 1 }; return sdk.Reset()", 1)
-	write("entry_wasip1.go", []byte(broken+"\nvar resetCount uint32\n"))
-	if err := run([]string{"mock"}); err == nil || !strings.Contains(err.Error(), "scenario 2 reset failed") {
+	write("entry_wasip1.go", append(append([]byte{}, entry...), []byte("\nvar previousCustomer string\n")...))
+	for _, cmd := range []string{"build", "mock"} {
+		if err := run([]string{cmd}); err == nil || !strings.Contains(err.Error(), "rejects package variables") {
+			t.Fatalf("%s skipped source check: %v", cmd, err)
+		}
+	}
+	// A package can claim the unsigned profile even if its source would fail
+	// the check. Compile a stateful fixture directly to exercise repeated reset.
+	pkgWithState, err := readArtifact("plugin.vmcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateful := strings.Replace(string(entry), "return sdk.Reset()", "resetCount++; if resetCount > 1 { return 1 }; return sdk.Reset()", 1)
+	write("entry_wasip1.go", []byte(stateful+"\nvar resetCount uint32\n"))
+	if err := command(guestCommand("tinygo", "build", "-no-debug", "-o", "stateful.wasm", ".")); err != nil {
+		t.Fatal(err)
+	}
+	pkgWithState.WASM, err = os.ReadFile("stateful.wasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(pkgWithState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("stateful.vmcp", raw)
+	if err := run([]string{"mock", "--package", "stateful.vmcp"}); err == nil || !strings.Contains(err.Error(), "scenario 2: reset failed") {
 		t.Fatalf("expected reuse and failed reset, got %v", err)
+	}
+	broken := strings.Replace(string(entry), "return sdk.Reset()", "return 1", 1)
+	write("entry_wasip1.go", []byte(broken))
+	if err := run([]string{"mock"}); err == nil || !strings.Contains(err.Error(), "startup probe: reset failed") {
+		t.Fatalf("expected reset probe failure, got %v", err)
+	}
+	missing := strings.ReplaceAll(string(entry), "vmcp_reset", "nope_reset")
+	write("entry_wasip1.go", []byte(missing))
+	if err := run([]string{"build"}); err == nil || !strings.Contains(err.Error(), "vmcp_reset") {
+		t.Fatalf("missing reset accepted: %v", err)
 	}
 	write("entry_wasip1.go", entry)
 	write("broken.go", []byte("//go:build tinygo\n\npackage main\nvar _ = tinyGoOnlyCompileError\n"))

@@ -15,7 +15,6 @@ import (
 	"github.com/bishoku/vmcp-tools/internal/toolschema"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 type stub struct {
@@ -78,54 +77,43 @@ func mockFile(file, fixture string) error {
 	ctx := context.Background()
 	r := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithMemoryLimitPages(1024).WithCloseOnContextDone(true))
 	defer r.Close(ctx)
-	if _, err = wasi_snapshot_preview1.Instantiate(ctx, r); err != nil {
-		return err
-	}
 	if _, err = r.NewHostModuleBuilder("vmcp_c0").NewFunctionBuilder().WithFunc(contract.Transfer).Export("exchange").Instantiate(ctx); err != nil {
 		return err
 	}
-	code, err := contract.Compile(ctx, r, p)
+	code, err := compileChecked(ctx, r, p)
 	if err != nil {
 		return err
 	}
-	// Exercise the same instance across scenarios and tools for reset-capable
-	// reactors. Older packages still get a fresh instance per scenario.
-	reset := code.ExportedFunctions()["vmcp_reset"]
-	if reset != nil && (len(reset.ParamTypes()) != 0 || !bytes.Equal(reset.ResultTypes(), []byte{api.ValueTypeI32})) {
-		return errors.New("need vmcp_reset() i32")
+	// Probe a disposable instance before reusing a separate one across tools.
+	newInstance := func() (api.Module, error) {
+		initCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return r.InstantiateModule(initCtx, code, wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize"))
 	}
-	var m api.Module
+	probe, err := newInstance()
+	if err != nil {
+		return err
+	}
+	if err := resetInstance(ctx, probe); err != nil {
+		return fmt.Errorf("startup probe: %w", err)
+	}
+	if err := probe.Close(ctx); err != nil {
+		return err
+	}
+	m, err := newInstance()
+	if err != nil {
+		return err
+	}
 	for i, s := range cases {
 		entry, err := p.Manifest.Select(s.Tool)
 		if err != nil {
 			return fmt.Errorf("scenario %d: %w", i+1, err)
 		}
-		if m == nil {
-			initCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			m, err = r.InstantiateModule(initCtx, code, wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize"))
-			cancel()
-			if err != nil {
-				return err
-			}
-		}
 		if err := s.run(ctx, m, entry); err != nil {
 			return fmt.Errorf("scenario %d %q: %w", i+1, s.Name, err)
 		}
-		if reset == nil {
-			if err := m.Close(ctx); err != nil {
-				return err
-			}
-			m = nil
-		} else {
-			clean, cancel := context.WithTimeout(ctx, time.Second)
-			result, err := m.ExportedFunction("vmcp_reset").Call(clean)
-			cancel()
-			if err != nil {
-				return fmt.Errorf("scenario %d reset: %w", i+1, err)
-			}
-			if result[0] != 0 || m.IsClosed() {
-				return fmt.Errorf("scenario %d reset failed", i+1)
-			}
+		if err := resetInstance(ctx, m); err != nil {
+			return fmt.Errorf("scenario %d: %w", i+1, err)
 		}
 		fmt.Println("PASS", s.Tool, s.Name)
 	}
@@ -168,4 +156,18 @@ func (s scenario) run(ctx context.Context, m api.Module, entry contract.Tool) er
 		return fmt.Errorf("expected %s, got %s", s.Want, got)
 	}
 	return nil
+}
+
+// Reset has no request exchange and the same deadline as the gateway.
+func resetInstance(ctx context.Context, m api.Module) error {
+	clean, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	result, err := m.ExportedFunction("vmcp_reset").Call(clean)
+	if err != nil {
+		return fmt.Errorf("reset failed: %w", err)
+	}
+	if result[0] != 0 || m.IsClosed() {
+		return errors.New("reset failed")
+	}
+	return clean.Err()
 }

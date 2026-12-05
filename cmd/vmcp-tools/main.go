@@ -10,6 +10,7 @@ import (
 	"github.com/bishoku/vmcp-tools/internal/contract"
 	"github.com/bishoku/vmcp-tools/internal/toolschema"
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"io"
 	"os"
 	"os/exec"
@@ -41,10 +42,9 @@ func run(args []string) error {
 			flags.StringVar(&fixture, "fixtures", "mock.json", "scenario file")
 			flags.StringVar(&artifact, "package", "", "existing package instead of building source")
 		}
-		var raw, pooled bool
+		var raw bool
 		if args[0] == "build" {
 			flags.BoolVar(&raw, "raw", false, "preserve Go linker output")
-			flags.BoolVar(&pooled, "pooled", false, "require the experimental stateless source profile")
 		}
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
@@ -88,12 +88,12 @@ func run(args []string) error {
 			}
 			defer os.RemoveAll(dir)
 			file := filepath.Join(dir, "plugin.vmcp")
-			if err := build(*compiler, true, false, file); err != nil {
+			if err := build(*compiler, true, file); err != nil {
 				return err
 			}
 			return mockFile(file, fixture)
 		}
-		return build(*compiler, !raw, pooled, "plugin.vmcp")
+		return build(*compiler, !raw, "plugin.vmcp")
 	}
 	if len(args) == 2 && args[0] == "validate" {
 		p, err := readArtifact(args[1])
@@ -102,7 +102,7 @@ func run(args []string) error {
 		}
 		return validate(p)
 	}
-	return errors.New("usage: vmcp-tools init DIR | test | mock [--fixtures FILE] [--package FILE | --compiler tinygo|go] | check [--compiler go|tinygo] | build [--compiler go|tinygo] [--raw] [--pooled] | validate FILE")
+	return errors.New("usage: vmcp-tools init DIR | test | mock [--fixtures FILE] [--package FILE | --compiler tinygo|go] | check [--compiler go|tinygo] | build [--compiler go|tinygo] [--raw] | validate FILE")
 }
 func command(cmd *exec.Cmd) error {
 	cmd.Stdout = os.Stdout
@@ -134,14 +134,12 @@ func initProject(dir string) error {
 	fmt.Println("Run go mod tidy. For local development first use go mod edit -replace github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools")
 	return os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644)
 }
-func build(compiler string, pack, pooled bool, output string) error {
+func build(compiler string, pack bool, output string) error {
 	var p contract.Package
-	if pooled {
-		if err := checkSource(compiler); err != nil {
-			return err
-		}
-		p.SourceCheck = contract.StatelessProfile
+	if err := checkSource(compiler); err != nil {
+		return err
 	}
+	p.SourceCheck = contract.StatelessProfile
 	manifest, err := readManifest()
 	if err != nil {
 		return err
@@ -193,8 +191,30 @@ func validate(p contract.Package) error {
 	ctx := context.Background()
 	r := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigInterpreter().WithMemoryLimitPages(4096))
 	defer r.Close(ctx)
-	_, err := contract.Compile(ctx, r, p)
+	_, err := compileChecked(ctx, r, p)
 	return err
+}
+
+// Validation only instantiates the trusted WASI host. Guest code runs in mock.
+func compileChecked(ctx context.Context, r wazero.Runtime, p contract.Package) (wazero.CompiledModule, error) {
+	if err := contract.CheckProfile(p); err != nil {
+		return nil, err
+	}
+	code, err := contract.Compile(ctx, r, p)
+	if err != nil {
+		return nil, err
+	}
+	if err := contract.CheckReset(code); err != nil {
+		return nil, err
+	}
+	_, err = wasi_snapshot_preview1.Instantiate(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if err := contract.CheckWASI(code, r.Module(wasi_snapshot_preview1.ModuleName)); err != nil {
+		return nil, err
+	}
+	return code, nil
 }
 
 func readManifest() (contract.Manifest, error) {
@@ -244,12 +264,11 @@ func readArtifact(path string) (contract.Package, error) {
 	if err := contract.Decode(b, &p); err != nil {
 		return p, err
 	}
-	if err := contract.ValidateManifest(p); err != nil {
+	if err := contract.CheckProfile(p); err != nil {
 		return p, err
 	}
-	if p.Manifest.ABI == "c0" {
-		fmt.Fprintln(os.Stderr, "Legacy package without tool schemas. Catalog only. Rebuild a new version before binding.")
-		return p, nil
+	if err := contract.ValidateManifest(p); err != nil {
+		return p, err
 	}
 	return p, validateTools(p.Manifest)
 }

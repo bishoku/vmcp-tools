@@ -64,8 +64,8 @@ Each batch lists the logical name, args and projected reply of each call in
 submission order. Missing, extra or undeclared calls fail. Object key order
 is ignored. Numeric tokens must match exactly, including large IDs.
 
-The runner compiles once and reuses reset-capable instances across cases.
-It shares the worker exchange implementation and allows no live service calls.
+The runner compiles once, probes reset on a disposable instance and reuses
+one instance across cases. It shares the gateway exchange implementation and allows no live service calls.
 Local limits are 5 seconds per case, 64 MiB linear memory, 64 calls, 256 KiB
 per message and 16 MiB total exchange traffic. Fixtures exercise plugin logic.
 Gateway authorization, HTTP mapping, scheduling, deployment limits and pooled
@@ -73,7 +73,7 @@ state need separate integration tests.
 
 ## Compatibility
 
-The canonical contract lives in the vMCP repository under `experiments/composite/contract`. This repository pins a copy under `internal/contract`. Update both together when changing the ABI. The vMCP experiment's `verify.sh` compares them and runs a generated package against the host. The SDK has no host runtime dependency.
+The canonical contract lives in the vMCP repository under `core/internal/plugincontract`. This repository pins a copy under `internal/contract`. Update both together when changing the ABI. The vMCP experiment's `verify.sh` compares them and runs a generated package against the host. The SDK has no host runtime dependency.
 
 Run `go test -race ./...` and `go vet ./...` before submitting changes.
 
@@ -92,14 +92,14 @@ length before clearing it. This reduces guest allocation pressure. Plugin
 globals, retained objects and other runtime state can still survive repeated
 calls on the same reactor. The SDK makes no isolation guarantee for live reuse.
 
-## Optional pooled execution
+## Required stateless source check
 
-Ordinary `build` produces a package for isolated execution. For a reviewed
-stateless plugin, use the following commands from its source directory.
+Build and source-based mock always check the selected target. Remove the old
+`--pooled` flag from build scripts. For a reviewed stateless plugin, run
 
 ```sh
 vmcp-tools check
-vmcp-tools build --pooled
+vmcp-tools build
 vmcp-tools validate plugin.vmcp
 ```
 
@@ -115,30 +115,30 @@ Review replacements and the complete source tree before deployment.
 Success records an unsigned sourceCheck declaration. It can be forged.
 Validate checks package structure and ABI, and cannot repeat source checks
 on an artifact. A failed build can leave an older output on disk. Only use
-the output of a successful build. The host operator independently selects
-the mode. A checked package can always run isolated.
+the output of a successful build. Upload requires ABI c1, the source declaration and a correctly typed reset export.
+Existing packages that satisfy these requirements can be reused.
 
 The SDK invalidates copies of the host callback on handler return, including
 saved Batch functions. This protects the callback lifetime only. Pooled
-instances can retain data in guest code or dependencies. Use isolated mode
-when callers require separate guest state.
+instances can retain data in guest code or dependencies. Do not deploy plugins that require
+separate guest state for each request.
 
 ## Compiler selection
 
 TinyGo is the default for check, mock and build. Install TinyGo and wasm-opt on
 PATH or select standard Go explicitly with `--compiler go`. There is no automatic fallback. The C0 example was tested with [TinyGo 0.45.0](https://github.com/tinygo-org/tinygo/releases/tag/v0.45.0),
-Go 1.27.2 and Binaryen 134.a. No compiler is needed on the vMCP worker.
+Go 1.27.2 and Binaryen 134.a. No compiler is needed on the gateway.
 
 ```sh
 vmcp-tools check
-vmcp-tools build --pooled
+vmcp-tools build
 vmcp-tools validate plugin.vmcp
 ```
 
-Omit `--pooled` for an ordinary isolated build. The CLI invokes TinyGo's WASI
+The CLI invokes TinyGo's WASI
 reactor build with debug information disabled. The Go linker segment rewrite
 and `--raw` apply only to standard Go. Both compilers emit the same package
-format. Pooled checks use the chosen compiler's target dependency list. The
+format. Source checks use the chosen compiler's target dependency list. The
 unsigned declaration carries the same trust limitations for both compilers.
 
 Native `test` still runs Go tests. Exercise the actual artifact against the
@@ -151,13 +151,13 @@ the optional TinyGo path in the sibling host's verification script.
 
 New templates export `vmcp_reset() i32` by returning `sdk.Reset()`. Add the
 same wrapper from `cmd/vmcp-tools/template/entry_wasip1.go` when rebuilding
-older projects. Build with the checked source profile during the transition.
+older projects. Rebuild a new version after updating the entry points.
 A zero result allows reuse after successful completion. The SDK revokes the
 request context and clears its exchange buffer. This does not erase the guest
 heap or make arbitrary global state safe. Keep all request state local.
 
-For packages with this export, `mock` runs scenarios in order on one instance,
+After a disposable startup reset probe, `mock` runs scenarios in order on one instance,
 including switches between tools, and calls reset without a request context
 after each success. A trap, timeout or nonzero reset fails the run. Include
-different customer inputs to catch unintended carryover. Legacy packages
-without the export still use independent instances in the mock runner.
+different customer inputs to catch unintended carryover. Reset runs with a 100 ms deadline.
+Validation and upload only inspect signatures. Run mock to test actual behavior.
