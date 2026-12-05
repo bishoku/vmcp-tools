@@ -64,7 +64,7 @@ Each batch lists the logical name, args and projected reply of each call in
 submission order. Missing, extra or undeclared calls fail. Object key order
 is ignored. Numeric tokens must match exactly, including large IDs.
 
-The runner compiles the module once and creates a fresh instance per case.
+The runner compiles once and reuses reset-capable instances across cases.
 It shares the worker exchange implementation and allows no live service calls.
 Local limits are 5 seconds per case, 64 MiB linear memory, 64 calls, 256 KiB
 per message and 16 MiB total exchange traffic. Fixtures exercise plugin logic.
@@ -146,3 +146,18 @@ host, especially when using build tags, reflection or third-party libraries.
 Switching toolchains changes the bytes. Use a new package version for release.
 Set VMCP_TEST_TINYGO=1 to include the TinyGo-specific source selection test and
 the optional TinyGo path in the sibling host's verification script.
+
+### Reset and reuse in the embedded gateway
+
+New templates export `vmcp_reset() i32` by returning `sdk.Reset()`. Add the
+same wrapper from `cmd/vmcp-tools/template/entry_wasip1.go` when rebuilding
+older projects. Build with the checked source profile during the transition.
+A zero result allows reuse after successful completion. The SDK revokes the
+request context and clears its exchange buffer. This does not erase the guest
+heap or make arbitrary global state safe. Keep all request state local.
+
+For packages with this export, `mock` runs scenarios in order on one instance,
+including switches between tools, and calls reset without a request context
+after each success. A trap, timeout or nonzero reset fails the run. Include
+different customer inputs to catch unintended carryover. Legacy packages
+without the export still use independent instances in the mock runner.

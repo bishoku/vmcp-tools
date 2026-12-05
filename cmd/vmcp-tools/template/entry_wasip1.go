@@ -7,3 +7,6 @@ func run() { sdk.Run(overview) }
 
 //go:wasmexport vmcp_tool_account
 func runAccount() { sdk.Run(accountLookup) }
+
+//go:wasmexport vmcp_reset
+func reset() uint32 { return sdk.Reset() }

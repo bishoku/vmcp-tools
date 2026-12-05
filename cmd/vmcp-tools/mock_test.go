@@ -57,6 +57,18 @@ func TestCompiledMock(t *testing.T) {
 	}
 	must("build")
 	must("mock", "--package", "plugin.vmcp")
+	// A reset that starts failing on its second use exercises both reuse
+	// across cases and enforcement of the SDK return value.
+	entry, err := os.ReadFile("entry_wasip1.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := strings.Replace(string(entry), "return sdk.Reset()", "resetCount++; if resetCount > 1 { return 1 }; return sdk.Reset()", 1)
+	write("entry_wasip1.go", []byte(broken+"\nvar resetCount uint32\n"))
+	if err := run([]string{"mock"}); err == nil || !strings.Contains(err.Error(), "scenario 2 reset failed") {
+		t.Fatalf("expected reuse and failed reset, got %v", err)
+	}
+	write("entry_wasip1.go", entry)
 	write("broken.go", []byte("//go:build tinygo\n\npackage main\nvar _ = tinyGoOnlyCompileError\n"))
 	if err := run([]string{"mock"}); err == nil {
 		t.Fatal("stale package hid TinyGo compile error")

@@ -65,3 +65,12 @@ func Run[I, O any](fn func(Context, I) (O, error)) {
 		_, _ = send(2, b)
 	}
 }
+
+// Reset runs between exclusive invocations. Run has already revoked the
+// request context. Only SDK-owned storage is scrubbed, not the TinyGo heap.
+func Reset() uint32 {
+	scratch.Lock()
+	defer scratch.Unlock()
+	clear(scratch.data[:])
+	return 0
+}

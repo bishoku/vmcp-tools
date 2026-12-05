@@ -14,6 +14,7 @@ import (
 	"github.com/bishoku/vmcp-tools/internal/contract"
 	"github.com/bishoku/vmcp-tools/internal/toolschema"
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
@@ -87,19 +88,50 @@ func mockFile(file, fixture string) error {
 	if err != nil {
 		return err
 	}
+	// Exercise the same instance across scenarios and tools for reset-capable
+	// reactors. Older packages still get a fresh instance per scenario.
+	reset := code.ExportedFunctions()["vmcp_reset"]
+	if reset != nil && (len(reset.ParamTypes()) != 0 || !bytes.Equal(reset.ResultTypes(), []byte{api.ValueTypeI32})) {
+		return errors.New("need vmcp_reset() i32")
+	}
+	var m api.Module
 	for i, s := range cases {
 		entry, err := p.Manifest.Select(s.Tool)
 		if err != nil {
 			return fmt.Errorf("scenario %d: %w", i+1, err)
 		}
-		if err := s.run(ctx, r, code, entry); err != nil {
+		if m == nil {
+			initCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			m, err = r.InstantiateModule(initCtx, code, wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize"))
+			cancel()
+			if err != nil {
+				return err
+			}
+		}
+		if err := s.run(ctx, m, entry); err != nil {
 			return fmt.Errorf("scenario %d %q: %w", i+1, s.Name, err)
+		}
+		if reset == nil {
+			if err := m.Close(ctx); err != nil {
+				return err
+			}
+			m = nil
+		} else {
+			clean, cancel := context.WithTimeout(ctx, time.Second)
+			result, err := m.ExportedFunction("vmcp_reset").Call(clean)
+			cancel()
+			if err != nil {
+				return fmt.Errorf("scenario %d reset: %w", i+1, err)
+			}
+			if result[0] != 0 || m.IsClosed() {
+				return fmt.Errorf("scenario %d reset failed", i+1)
+			}
 		}
 		fmt.Println("PASS", s.Tool, s.Name)
 	}
 	return nil
 }
-func (s scenario) run(ctx context.Context, r wazero.Runtime, code wazero.CompiledModule, entry contract.Tool) error {
+func (s scenario) run(ctx context.Context, m api.Module, entry contract.Tool) error {
 	tool := toolschema.PluginTool(entry)
 	if s.Name == "" || len(s.Input) == 0 || len(s.Want) == 0 {
 		return errors.New("name, input and want required")
@@ -120,11 +152,6 @@ func (s scenario) run(ctx context.Context, r wazero.Runtime, code wazero.Compile
 	defer cancel()
 	x := contract.Exchange{Input: s.Input, Limit: 16 << 20, Batch: s.batch}
 	ctx = x.Bind(ctx)
-	m, err := r.InstantiateModule(ctx, code, wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize"))
-	if err != nil {
-		return err
-	}
-	defer m.Close(context.Background())
 	got, err := x.Execute(ctx, m.ExportedFunction(entry.Entry()))
 	if err != nil {
 		return err
