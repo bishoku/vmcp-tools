@@ -76,3 +76,27 @@ The SDK invalidates copies of the host callback on handler return, including
 saved Batch functions. This protects the callback lifetime only. Pooled
 instances can retain data in guest code or dependencies. Use isolated mode
 when callers require separate guest state.
+
+## Experimental TinyGo builds
+
+Go remains the default. To try a smaller package, put TinyGo and wasm-opt on
+PATH. The C0 example was tested with [TinyGo 0.45.0](https://github.com/tinygo-org/tinygo/releases/tag/v0.45.0),
+Go 1.27.2 and Binaryen 134.a. No compiler is needed on the vMCP worker.
+
+```sh
+vmcp-tools check --compiler tinygo
+vmcp-tools build --compiler tinygo --pooled
+vmcp-tools validate plugin.vmcp
+```
+
+Omit `--pooled` for an ordinary isolated build. The CLI invokes TinyGo's WASI
+reactor build with debug information disabled. The Go linker segment rewrite
+and `--raw` apply only to standard Go. Both compilers emit the same package
+format. Pooled checks use the chosen compiler's target dependency list. The
+unsigned declaration carries the same trust limitations for both compilers.
+
+Native `test` still runs Go tests. Exercise the actual artifact against the
+host, especially when using build tags, reflection or third-party libraries.
+Switching toolchains changes the bytes. Use a new package version for release.
+Set VMCP_TEST_TINYGO=1 to include the TinyGo-specific source selection test and
+the optional TinyGo path in the sibling host's verification script.

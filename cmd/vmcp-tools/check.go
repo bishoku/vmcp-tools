@@ -16,27 +16,41 @@ import (
 	"strings"
 )
 
-var guestEnv = []string{"GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0"}
+// Select the same target and build mode for dependency discovery and linking.
+func guestCommand(compiler, action string, args ...string) *exec.Cmd {
+	opts := []string{action, "-buildmode=c-shared"}
+	if compiler == "tinygo" {
+		opts = append(opts, "-target=wasip1")
+	}
+	cmd := exec.Command(compiler, append(opts, args...)...)
+	if compiler == "go" {
+		cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0")
+	}
+	return cmd
+}
 
 // Inspect the actual target dependency graph, including local replacements.
 // This is a source convention for reviewed plugins. It cannot attest a binary.
-func checkSource() error {
-	cmd := exec.Command("go", "list", "-deps", "-json", "-buildmode=c-shared", ".")
-	cmd.Env = append(os.Environ(), guestEnv...)
+func checkSource(compiler string) error {
+	cmd := guestCommand(compiler, "list", "-deps", "-json", ".")
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {
 		return err
 	}
 	d := json.NewDecoder(bytes.NewReader(out))
+	checked := 0
 	for {
 		var p struct {
-			Dir, ImportPath            string
-			Standard                   bool
-			GoFiles, SFiles, SysoFiles []string
+			Dir, ImportPath                                        string
+			Standard                                               bool
+			GoFiles, SFiles, SysoFiles, CgoFiles, CFiles, CXXFiles []string
 		}
 		err = d.Decode(&p)
 		if err == io.EOF {
+			if checked == 0 {
+				return errors.New("no plugin source files found")
+			}
 			return nil
 		}
 		if err != nil {
@@ -45,10 +59,11 @@ func checkSource() error {
 		if p.Standard || p.ImportPath == "github.com/bishoku/vmcp-tools/sdk" {
 			continue
 		}
-		if len(p.SFiles)+len(p.SysoFiles) > 0 {
-			return fmt.Errorf("%s: assembly and binary objects are unsupported for pooled builds", p.ImportPath)
+		if len(p.SFiles)+len(p.SysoFiles)+len(p.CgoFiles)+len(p.CFiles)+len(p.CXXFiles) > 0 {
+			return fmt.Errorf("%s: native sources and binary objects are unsupported for pooled builds", p.ImportPath)
 		}
 		for _, file := range p.GoFiles {
+			checked++
 			if err = checkFile(filepath.Join(p.Dir, file), nil); err != nil {
 				return err
 			}

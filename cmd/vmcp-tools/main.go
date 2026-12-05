@@ -29,22 +29,32 @@ func run(args []string) error {
 		return initProject(args[1])
 	}
 	if len(args) == 1 && args[0] == "test" {
-		return command(nil, "test", "./...")
+		return command(exec.Command("go", "test", "./..."))
 	}
-	if len(args) == 1 && args[0] == "check" {
-		return checkSource()
-	}
-	if len(args) > 0 && args[0] == "build" {
-		flags := flag.NewFlagSet("build", flag.ContinueOnError)
-		raw := flags.Bool("raw", false, "preserve Go linker output")
-		pooled := flags.Bool("pooled", false, "require the experimental stateless source profile")
+	if len(args) > 0 && (args[0] == "check" || args[0] == "build") {
+		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+		compiler := flags.String("compiler", "go", "go or experimental tinygo")
+		var raw, pooled bool
+		if args[0] == "build" {
+			flags.BoolVar(&raw, "raw", false, "preserve Go linker output")
+			flags.BoolVar(&pooled, "pooled", false, "require the experimental stateless source profile")
+		}
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
 		if flags.NArg() != 0 {
-			return errors.New("unexpected build argument")
+			return errors.New("unexpected argument")
 		}
-		return build(!*raw, *pooled)
+		if *compiler != "go" && *compiler != "tinygo" {
+			return errors.New("compiler must be go or tinygo")
+		}
+		if args[0] == "check" {
+			return checkSource(*compiler)
+		}
+		if raw && *compiler != "go" {
+			return errors.New("--raw applies only to the Go linker")
+		}
+		return build(*compiler, !raw, pooled)
 	}
 	if len(args) == 2 && args[0] == "validate" {
 		p, err := contract.Read(args[1])
@@ -53,11 +63,9 @@ func run(args []string) error {
 		}
 		return validate(p)
 	}
-	return errors.New("usage: vmcp-tools init DIR | test | check | build [--raw] [--pooled] | validate FILE")
+	return errors.New("usage: vmcp-tools init DIR | test | check [--compiler go|tinygo] | build [--compiler go|tinygo] [--raw] [--pooled] | validate FILE")
 }
-func command(env []string, args ...string) error {
-	cmd := exec.Command("go", args...)
-	cmd.Env = append(os.Environ(), env...)
+func command(cmd *exec.Cmd) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
@@ -87,10 +95,10 @@ func initProject(dir string) error {
 	fmt.Println("Run go mod tidy. For local development first use go mod edit -replace github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools")
 	return os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644)
 }
-func build(pack, pooled bool) error {
+func build(compiler string, pack, pooled bool) error {
 	var p contract.Package
 	if pooled {
-		if err := checkSource(); err != nil {
+		if err := checkSource(compiler); err != nil {
 			return err
 		}
 		p.SourceCheck = contract.StatelessProfile
@@ -108,7 +116,13 @@ func build(pack, pooled bool) error {
 	}
 	defer os.RemoveAll(dir)
 	wasm := filepath.Join(dir, "guest.wasm")
-	if err = command(guestEnv, "build", "-trimpath", "-buildvcs=false", "-buildmode=c-shared", "-o", wasm, "."); err != nil {
+	args := []string{"-o", wasm, "."}
+	if compiler == "tinygo" {
+		args = append([]string{"-no-debug"}, args...)
+	} else {
+		args = append([]string{"-trimpath", "-buildvcs=false"}, args...)
+	}
+	if err = command(guestCommand(compiler, "build", args...)); err != nil {
 		return err
 	}
 	p.WASM, err = os.ReadFile(wasm)
@@ -116,14 +130,14 @@ func build(pack, pooled bool) error {
 		return err
 	}
 	raw := p.WASM
-	if pack {
+	if pack && compiler == "go" {
 		p.WASM = coalesceGoData(raw)
 	}
 	b, err = json.Marshal(p)
 	if err != nil {
 		return err
 	}
-	if len(b) > contract.MaxPackage && pack {
+	if len(b) > contract.MaxPackage && pack && compiler == "go" {
 		p.WASM = raw
 		b, err = json.Marshal(p)
 		if err != nil {
