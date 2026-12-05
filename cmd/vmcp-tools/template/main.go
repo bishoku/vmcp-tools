@@ -32,3 +32,9 @@ func overview(c sdk.Context, in Input) (Summary, error) {
 	}
 	return out, nil
 }
+
+func accountLookup(c sdk.Context, in Input) (Account, error) {
+	var out Account
+	err := c.Call("customer", in, &out)
+	return out, err
+}

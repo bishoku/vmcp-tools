@@ -8,7 +8,9 @@ import (
 	"flag"
 	"fmt"
 	"github.com/bishoku/vmcp-tools/internal/contract"
+	"github.com/bishoku/vmcp-tools/internal/toolschema"
 	"github.com/tetratelabs/wazero"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,6 +73,9 @@ func run(args []string) error {
 			}
 		}
 		if args[0] == "check" {
+			if _, err := readManifest(); err != nil {
+				return err
+			}
 			return checkSource(*compiler)
 		}
 		if raw && *compiler != "go" {
@@ -91,7 +96,7 @@ func run(args []string) error {
 		return build(*compiler, !raw, pooled, "plugin.vmcp")
 	}
 	if len(args) == 2 && args[0] == "validate" {
-		p, err := contract.Read(args[1])
+		p, err := readArtifact(args[1])
 		if err != nil {
 			return err
 		}
@@ -137,13 +142,11 @@ func build(compiler string, pack, pooled bool, output string) error {
 		}
 		p.SourceCheck = contract.StatelessProfile
 	}
-	b, err := os.ReadFile("plugin.json")
+	manifest, err := readManifest()
 	if err != nil {
 		return err
 	}
-	if err = contract.Decode(b, &p.Manifest); err != nil {
-		return err
-	}
+	p.Manifest = manifest
 	dir, err := os.MkdirTemp("", "vmcp-build-")
 	if err != nil {
 		return err
@@ -167,7 +170,7 @@ func build(compiler string, pack, pooled bool, output string) error {
 	if pack && compiler == "go" {
 		p.WASM = coalesceGoData(raw)
 	}
-	b, err = json.Marshal(p)
+	b, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
@@ -192,4 +195,61 @@ func validate(p contract.Package) error {
 	defer r.Close(ctx)
 	_, err := contract.Compile(ctx, r, p)
 	return err
+}
+
+func readManifest() (contract.Manifest, error) {
+	var m contract.Manifest
+	b, err := os.ReadFile("plugin.json")
+	if err != nil {
+		return m, err
+	}
+	if !toolschema.UnambiguousJSON(b) {
+		return m, errors.New("invalid or ambiguous plugin.json")
+	}
+	if err := contract.Decode(b, &m); err != nil {
+		return m, err
+	}
+	if err := contract.ValidateManifest(contract.Package{Manifest: m}); err != nil {
+		return m, err
+	}
+	if m.ABI != "c1" {
+		return m, errors.New("use abi c1, declare tools and bump the package version")
+	}
+	return m, validateTools(m)
+}
+
+func validateTools(m contract.Manifest) error {
+	for _, t := range m.Tools {
+		if err := toolschema.PluginTool(t).Validate(); err != nil {
+			return fmt.Errorf("tool %s: %w", t.Name, err)
+		}
+	}
+	return nil
+}
+
+func readArtifact(path string) (contract.Package, error) {
+	var p contract.Package
+	f, err := os.Open(path)
+	if err != nil {
+		return p, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, contract.MaxPackage+1))
+	if err != nil {
+		return p, err
+	}
+	if len(b) > contract.MaxPackage || !toolschema.UnambiguousJSON(b) {
+		return p, errors.New("oversized, invalid or ambiguous package")
+	}
+	if err := contract.Decode(b, &p); err != nil {
+		return p, err
+	}
+	if err := contract.ValidateManifest(p); err != nil {
+		return p, err
+	}
+	if p.Manifest.ABI == "c0" {
+		fmt.Fprintln(os.Stderr, "Legacy package without tool schemas. Catalog only. Rebuild a new version before binding.")
+		return p, nil
+	}
+	return p, validateTools(p.Manifest)
 }

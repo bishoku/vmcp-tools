@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bishoku/vmcp-tools/internal/contract"
+	"github.com/bishoku/vmcp-tools/internal/toolschema"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
@@ -22,6 +23,7 @@ type stub struct {
 	Reply json.RawMessage `json:"reply"`
 }
 type scenario struct {
+	Tool    string          `json:"tool"`
 	Name    string          `json:"name"`
 	Input   json.RawMessage `json:"input"`
 	Batches [][]stub        `json:"batches"`
@@ -57,7 +59,7 @@ func (s *scenario) batch(ctx context.Context, calls []contract.Call) ([]json.Raw
 	return replies, nil
 }
 func mockFile(file, fixture string) error {
-	p, err := contract.Read(file)
+	p, err := readArtifact(file)
 	if err != nil {
 		return err
 	}
@@ -86,22 +88,30 @@ func mockFile(file, fixture string) error {
 		return err
 	}
 	for i, s := range cases {
-		if err := s.run(ctx, r, code, p.Manifest.Dependencies); err != nil {
+		entry, err := p.Manifest.Select(s.Tool)
+		if err != nil {
+			return fmt.Errorf("scenario %d: %w", i+1, err)
+		}
+		if err := s.run(ctx, r, code, entry); err != nil {
 			return fmt.Errorf("scenario %d %q: %w", i+1, s.Name, err)
 		}
-		fmt.Println("PASS", s.Name)
+		fmt.Println("PASS", s.Tool, s.Name)
 	}
 	return nil
 }
-func (s scenario) run(ctx context.Context, r wazero.Runtime, code wazero.CompiledModule, deps []string) error {
+func (s scenario) run(ctx context.Context, r wazero.Runtime, code wazero.CompiledModule, entry contract.Tool) error {
+	tool := toolschema.PluginTool(entry)
 	if s.Name == "" || len(s.Input) == 0 || len(s.Want) == 0 {
 		return errors.New("name, input and want required")
+	}
+	if tool.Name != "" && toolschema.Compile(tool.InputSchema).Validate(s.Input) != nil {
+		return errors.New("scenario input violates tool.inputSchema")
 	}
 	count := 0
 	for _, batch := range s.Batches {
 		for _, c := range batch {
 			count++
-			if count > 64 || !slices.Contains(deps, c.Name) || len(c.Args) == 0 || len(c.Reply) == 0 {
+			if count > 64 || !slices.Contains(tool.Dependencies, c.Name) || len(c.Args) == 0 || len(c.Reply) == 0 {
 				return fmt.Errorf("invalid or undeclared mock call %d %q", count, c.Name)
 			}
 		}
@@ -115,12 +125,17 @@ func (s scenario) run(ctx context.Context, r wazero.Runtime, code wazero.Compile
 		return err
 	}
 	defer m.Close(context.Background())
-	got, err := x.Execute(ctx, m.ExportedFunction("run"))
+	got, err := x.Execute(ctx, m.ExportedFunction(entry.Entry()))
 	if err != nil {
 		return err
 	}
 	if len(s.Batches) != 0 {
 		return fmt.Errorf("%d unused batches", len(s.Batches))
+	}
+	if tool.Name != "" {
+		if err := tool.ValidateOutput(got); err != nil {
+			return err
+		}
 	}
 	if !sameJSON(got, s.Want) {
 		return fmt.Errorf("expected %s, got %s", s.Want, got)

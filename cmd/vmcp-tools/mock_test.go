@@ -63,7 +63,22 @@ func TestCompiledMock(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 	must("mock", "--package", "plugin.vmcp")
-	for _, tc := range []string{"wrong args", "missing", "extra", "wrong result", "undeclared"} {
+	// Keep guest code and expected values unchanged. Only the per-tool contract
+	// should reject this otherwise successful fixture.
+	pkg, err := readArtifact("plugin.vmcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg.Manifest.Tools[1].OutputSchema = json.RawMessage(`{"type":"object","required":["result"],"properties":{"result":{"type":"integer"}}}`)
+	bad, err := json.Marshal(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("wrong-schema.vmcp", bad)
+	if err := run([]string{"mock", "--package", "wrong-schema.vmcp"}); err == nil || !strings.Contains(err.Error(), "violates tool.outputSchema") {
+		t.Fatalf("output contract: %v", err)
+	}
+	for _, tc := range []string{"no tool", "unknown tool", "invalid input", "sibling dependency", "wrong args", "missing", "extra", "wrong result", "undeclared"} {
 		b, err := os.ReadFile("mock.json")
 		if err != nil {
 			t.Fatal(err)
@@ -74,6 +89,14 @@ func TestCompiledMock(t *testing.T) {
 		}
 		s := &cases[0]
 		switch tc {
+		case "no tool":
+			s.Tool = ""
+		case "unknown tool":
+			s.Tool = "missing"
+		case "invalid input":
+			s.Input = json.RawMessage(`{}`)
+		case "sibling dependency":
+			cases[2].Batches[0][0].Name = "risk"
 		case "wrong args":
 			s.Batches[0][0].Args = json.RawMessage("{}")
 		case "missing":

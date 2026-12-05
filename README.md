@@ -1,6 +1,6 @@
 # vmcp-tools
 
-Experimental Go SDK and local CLI for vMCP Composite REST. The C0 format may change. No vMCP credentials, signing keys or server connection are required.
+Experimental Go SDK and local CLI for vMCP Composite REST. The package format may change. No vMCP credentials, signing keys or server connection are required.
 
 ## Try the example
 
@@ -22,9 +22,26 @@ vmcp-tools validate plugin.vmcp
 
 The local replacement pins the SDK to your checkout during development. The generated module path is a placeholder. Change it and edit the example metadata in `plugin.json` for your project. Run build and test only on trusted source code.
 
-The example looks up an account, requests orders and payments together, then requests risk only for an overdue balance. Implement the typed handler using `sdk.Context.Call` and `Parallel`. The host maps logical names to targets. Batch results follow request order. The native test supplies a mock batch function. The WASI entry point uses the host import.
+## Multiple tools in one WASM module
 
-Build produces a single JSON file containing the manifest and base64 WASM reactor. Validate checks the experimental envelope, ABI names and module shape locally. It cannot establish origin, grant access or enforce deployment limits. Admin upload is planned in vMCP.
+One package version contains one reactor and one or more named tools. See
+[plugin.json](cmd/vmcp-tools/template/plugin.json) and
+[the Go exports](cmd/vmcp-tools/template/entry_wasip1.go). For each tool,
+declare its name, logical dependencies, input schema and MCP output schema in
+the `c1` manifest. Export a zero-argument function named `vmcp_tool_<name>`
+that calls `sdk.Run(handler)`. The handler returns the value inside `result`.
+The host supplies the wrapper. Build checks the named exports against the
+manifest. Each mock scenario selects its handler with `tool` and expects the
+raw handler value in `want`. The caller cannot route by adding a field to input.
+
+The example exposes `overview` and `account`. Only the former can request risk.
+Both ship together. To upgrade a legacy `c0` package, move dependencies into
+each tool, add schemas, rename the export, update fixtures and bump the package
+version. The low-level exchange import remains `vmcp_c0.exchange`.
+
+The overview handler looks up an account, requests orders and payments together, then requests risk only for an overdue balance. Implement the typed handler using `sdk.Context.Call` and `Parallel`. The host maps logical names to targets. Batch results follow request order. The native test supplies a mock batch function. The WASI entry point uses the host import.
+
+Build produces a single JSON file containing the manifest and base64 WASM reactor. Validate checks the experimental envelope, ABI names and module shape locally. It cannot establish origin, grant access or enforce deployment limits. The vMCP v3 admin API accepts this package.
 
 ## Test compiled plugins locally
 
@@ -56,7 +73,7 @@ state need separate integration tests.
 
 ## Compatibility
 
-The canonical contract lives in the vMCP repository under `experiments/composite/contract`. This repository pins a copy under `internal/contract`. Update both together during C0. The vMCP experiment's `verify.sh` compares them and runs a generated package against the host. The SDK has no host runtime dependency.
+The canonical contract lives in the vMCP repository under `experiments/composite/contract`. This repository pins a copy under `internal/contract`. Update both together when changing the ABI. The vMCP experiment's `verify.sh` compares them and runs a generated package against the host. The SDK has no host runtime dependency.
 
 Run `go test -race ./...` and `go vet ./...` before submitting changes.
 

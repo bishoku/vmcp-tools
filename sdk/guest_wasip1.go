@@ -45,7 +45,7 @@ func batch(req []Request) ([]json.RawMessage, error) {
 	return results, err
 }
 
-// Run completes only successful calls. C0 treats a missing result as failure.
+// Run completes only successful calls. The host treats a missing result as failure.
 func Run[I, O any](fn func(Context, I) (O, error)) {
 	b, err := send(0, nil)
 	if err != nil {

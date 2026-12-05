@@ -1,4 +1,4 @@
-// Package sdk is the experimental Go API for C0 plugins.
+// Package sdk is the experimental Go API for Composite REST plugins.
 package sdk
 
 import (
