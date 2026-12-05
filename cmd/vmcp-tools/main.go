@@ -30,8 +30,11 @@ func run(args []string) error {
 	if len(args) == 1 && args[0] == "test" {
 		return command(nil, "test", "./...")
 	}
+	if len(args) == 2 && args[0] == "build" && args[1] == "--raw" {
+		return build(false)
+	}
 	if len(args) == 1 && args[0] == "build" {
-		return build()
+		return build(true)
 	}
 	if len(args) == 2 && args[0] == "validate" {
 		p, err := contract.Read(args[1])
@@ -40,7 +43,7 @@ func run(args []string) error {
 		}
 		return validate(p)
 	}
-	return errors.New("usage: vmcp-tools init DIR | test | build | validate FILE")
+	return errors.New("usage: vmcp-tools init DIR | test | build [--raw] | validate FILE")
 }
 func command(env []string, args ...string) error {
 	cmd := exec.Command("go", args...)
@@ -74,7 +77,7 @@ func initProject(dir string) error {
 	fmt.Println("Run go mod tidy. For local development first use go mod edit -replace github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools")
 	return os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644)
 }
-func build() error {
+func build(pack bool) error {
 	var p contract.Package
 	b, err := os.ReadFile("plugin.json")
 	if err != nil {
@@ -96,9 +99,20 @@ func build() error {
 	if err != nil {
 		return err
 	}
+	raw := p.WASM
+	if pack {
+		p.WASM = coalesceGoData(raw)
+	}
 	b, err = json.Marshal(p)
 	if err != nil {
 		return err
+	}
+	if len(b) > contract.MaxPackage && pack {
+		p.WASM = raw
+		b, err = json.Marshal(p)
+		if err != nil {
+			return err
+		}
 	}
 	if len(b) > contract.MaxPackage {
 		return errors.New("package too large")

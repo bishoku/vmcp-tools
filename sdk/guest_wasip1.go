@@ -1,21 +1,35 @@
 package sdk
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"sync"
 	"unsafe"
 )
 
 //go:wasmimport vmcp_c0 exchange
 func exchange(op uint32, p *byte, n uint32, out *byte, capacity uint32) int32
 
+// The host serializes entry into a reactor. Guard the scratch space as well
+// for plugin code using goroutines. Never return a view into shared storage.
+var scratch struct {
+	sync.Mutex
+	data [256 << 10]byte
+}
+
 func send(op uint32, b []byte) ([]byte, error) {
-	out := make([]byte, 256<<10)
+	scratch.Lock()
+	defer scratch.Unlock()
+	out := scratch.data[:]
 	n := exchange(op, unsafe.SliceData(b), uint32(len(b)), unsafe.SliceData(out), uint32(len(out)))
 	if n < 0 || int(n) > len(out) {
+		clear(out)
 		return nil, errors.New("host rejected exchange")
 	}
-	return out[:n], nil
+	reply := bytes.Clone(out[:n])
+	clear(out[:n])
+	return reply, nil
 }
 func batch(req []Request) ([]json.RawMessage, error) {
 	b, err := json.Marshal(req)

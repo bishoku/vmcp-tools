@@ -30,3 +30,18 @@ Build produces a single JSON file containing the manifest and base64 WASM reacto
 The canonical contract lives in the vMCP repository under `experiments/composite/contract/package.go`. This repository pins a copy under `internal/contract`. Update both together during C0. The vMCP experiment's `verify.sh` compares them and runs a generated package against the host. The SDK has no host runtime dependency.
 
 Run `go test -race ./...` and `go vet ./...` before submitting changes.
+
+## C0 allocation experiment
+
+By default the CLI coalesces nearby active data segments in freshly linked Go
+reactors. This trades some package size for less work on every instantiation.
+Only disjoint constant offsets in private zero-initialized Go memory are eligible.
+The transform preserves other sections and skips unsupported layouts, including
+modules with a data count section. Padding is bounded. Use `build --raw` to keep
+the original linker output for comparison. Existing packages need rebuilding
+to benefit. Package bytes change, so publish a new version when replacing one.
+
+The SDK serializes access to a fixed exchange buffer and copies only the reply
+length before clearing it. This reduces guest allocation pressure. Plugin
+globals, retained objects and other runtime state can still survive repeated
+calls on the same reactor. The SDK makes no isolation guarantee for live reuse.
