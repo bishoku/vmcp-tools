@@ -45,3 +45,34 @@ The SDK serializes access to a fixed exchange buffer and copies only the reply
 length before clearing it. This reduces guest allocation pressure. Plugin
 globals, retained objects and other runtime state can still survive repeated
 calls on the same reactor. The SDK makes no isolation guarantee for live reuse.
+
+## Optional pooled execution
+
+Ordinary `build` produces a package for isolated execution. For a reviewed
+stateless plugin, use the following commands from its source directory.
+
+```sh
+vmcp-tools check
+vmcp-tools build --pooled
+vmcp-tools validate plugin.vmcp
+```
+
+The checked build always reruns the source check. It inspects Go files selected
+by the WASI target dependency graph, including local replacement dependencies.
+Package variables, init functions, go statements, unsafe imports, direct
+WASM imports, linkname, assembly and binary objects fail this profile. Keep
+request state local. Use constants, handler-local values and Context.Parallel.
+Tests and files excluded by the target build are outside the check. Standard
+library packages and the exact SDK package path are trusted exceptions.
+Review replacements and the complete source tree before deployment.
+
+Success records an unsigned sourceCheck declaration. It can be forged.
+Validate checks package structure and ABI, and cannot repeat source checks
+on an artifact. A failed build can leave an older output on disk. Only use
+the output of a successful build. The host operator independently selects
+the mode. A checked package can always run isolated.
+
+The SDK invalidates copies of the host callback on handler return, including
+saved Batch functions. This protects the callback lifetime only. Pooled
+instances can retain data in guest code or dependencies. Use isolated mode
+when callers require separate guest state.

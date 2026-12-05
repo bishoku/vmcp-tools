@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"github.com/bishoku/vmcp-tools/internal/contract"
 	"github.com/tetratelabs/wazero"
@@ -30,11 +31,20 @@ func run(args []string) error {
 	if len(args) == 1 && args[0] == "test" {
 		return command(nil, "test", "./...")
 	}
-	if len(args) == 2 && args[0] == "build" && args[1] == "--raw" {
-		return build(false)
+	if len(args) == 1 && args[0] == "check" {
+		return checkSource()
 	}
-	if len(args) == 1 && args[0] == "build" {
-		return build(true)
+	if len(args) > 0 && args[0] == "build" {
+		flags := flag.NewFlagSet("build", flag.ContinueOnError)
+		raw := flags.Bool("raw", false, "preserve Go linker output")
+		pooled := flags.Bool("pooled", false, "require the experimental stateless source profile")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 {
+			return errors.New("unexpected build argument")
+		}
+		return build(!*raw, *pooled)
 	}
 	if len(args) == 2 && args[0] == "validate" {
 		p, err := contract.Read(args[1])
@@ -43,7 +53,7 @@ func run(args []string) error {
 		}
 		return validate(p)
 	}
-	return errors.New("usage: vmcp-tools init DIR | test | build [--raw] | validate FILE")
+	return errors.New("usage: vmcp-tools init DIR | test | check | build [--raw] [--pooled] | validate FILE")
 }
 func command(env []string, args ...string) error {
 	cmd := exec.Command("go", args...)
@@ -77,8 +87,14 @@ func initProject(dir string) error {
 	fmt.Println("Run go mod tidy. For local development first use go mod edit -replace github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools")
 	return os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644)
 }
-func build(pack bool) error {
+func build(pack, pooled bool) error {
 	var p contract.Package
+	if pooled {
+		if err := checkSource(); err != nil {
+			return err
+		}
+		p.SourceCheck = contract.StatelessProfile
+	}
 	b, err := os.ReadFile("plugin.json")
 	if err != nil {
 		return err
@@ -92,7 +108,7 @@ func build(pack bool) error {
 	}
 	defer os.RemoveAll(dir)
 	wasm := filepath.Join(dir, "guest.wasm")
-	if err = command([]string{"GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0"}, "build", "-trimpath", "-buildvcs=false", "-buildmode=c-shared", "-o", wasm, "."); err != nil {
+	if err = command(guestEnv, "build", "-trimpath", "-buildvcs=false", "-buildmode=c-shared", "-o", wasm, "."); err != nil {
 		return err
 	}
 	p.WASM, err = os.ReadFile(wasm)

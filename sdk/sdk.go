@@ -4,6 +4,7 @@ package sdk
 import (
 	"encoding/json"
 	"errors"
+	"sync"
 )
 
 type Request struct {
@@ -32,4 +33,19 @@ func (c Context) Parallel(req ...Request) error {
 		}
 	}
 	return nil
+}
+
+// scoped makes all copies of a context expire together, including a saved
+// Batch function. Closing waits for an in-flight exchange before returning.
+func scoped(batch func([]Request) ([]json.RawMessage, error)) (Context, func()) {
+	var mu sync.Mutex
+	c := Context{Batch: func(req []Request) ([]json.RawMessage, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if batch == nil {
+			return nil, errors.New("invocation ended")
+		}
+		return batch(req)
+	}}
+	return c, func() { mu.Lock(); batch = nil; mu.Unlock() }
 }

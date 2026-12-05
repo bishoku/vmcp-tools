@@ -55,7 +55,8 @@ func Run[I, O any](fn func(Context, I) (O, error)) {
 	if json.Unmarshal(b, &in) != nil {
 		return
 	}
-	out, err := fn(Context{Batch: batch}, in)
+	ctx, end := scoped(batch)
+	out, err := func() (O, error) { defer end(); return fn(ctx, in) }()
 	if err != nil {
 		return
 	}
