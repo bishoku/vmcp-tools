@@ -1,0 +1,1 @@
+{"abi":"c0","name":"customer-overview","version":"0.1.0","dependencies":["customer","orders","payments","risk"]}
