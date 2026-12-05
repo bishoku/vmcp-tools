@@ -1,4 +1,4 @@
-// Package sdk is the experimental Go API for Composite REST plugins.
+// Package sdk provides the Go API for Composite REST plugins.
 package sdk
 
 import (
@@ -7,18 +7,24 @@ import (
 	"sync"
 )
 
+// Request describes one declared REST dependency. Into must point to the reply destination.
 type Request struct {
 	Name string `json:"name"`
 	Args any    `json:"args"`
 	Into any    `json:"-"`
 }
+
+// Context is valid only during the current handler. Never retain it between calls.
 type Context struct {
 	Batch func([]Request) ([]json.RawMessage, error)
 }
 
+// Call invokes one named dependency and decodes its projected JSON response into the supplied destination.
 func (c Context) Call(name string, args, into any) error {
 	return c.Parallel(Request{name, args, into})
 }
+
+// Parallel submits a batch and decodes responses in request order. An error may leave earlier destinations populated.
 func (c Context) Parallel(req ...Request) error {
 	replies, err := c.Batch(req)
 	if err != nil {

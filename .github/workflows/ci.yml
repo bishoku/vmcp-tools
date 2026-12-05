@@ -1,0 +1,42 @@
+name: SDK and CLI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install verified TinyGo and Binaryen tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o tinygo.tgz https://github.com/tinygo-org/tinygo/releases/download/v0.45.0/tinygo0.45.0.linux-amd64.tar.gz
+          curl -fsSL --retry 3 -o binaryen.tgz https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz
+          echo 'a8557e525b8b125b02ca52b6ece5ec3bd9bda8e6d9a04321a3b3a9c5c82bc8a8  tinygo.tgz' | sha256sum -c -
+          echo '1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  binaryen.tgz' | sha256sum -c -
+          mkdir tinygo-bin binaryen-bin
+          tar -xzf tinygo.tgz --strip-components=1 -C tinygo-bin
+          tar -xzf binaryen.tgz --strip-components=1 -C binaryen-bin
+          echo "$PWD/tinygo-bin/bin" >> "$GITHUB_PATH"
+          echo "$PWD/binaryen-bin/bin" >> "$GITHUB_PATH"
+      - name: Check module and Go sources
+        run: |
+          go mod tidy -diff
+          go vet ./...
+          test -z "$(gofmt -l cmd sdk internal)"
+      - name: Exercise native and TinyGo paths
+        run: VMCP_TEST_TINYGO=1 go test -race -count=1 ./...
+      - name: Rehearse installation without a local SDK replacement
+        run: scripts/test-install.sh v1.0.0

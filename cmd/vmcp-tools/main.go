@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 )
 
 //go:embed template/*.go template/plugin.json template/mock.json
@@ -27,7 +28,25 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// A versioned Go install embeds the resolved module version, including pseudo-versions.
+// Local builds can have a dirty VCS suffix that cannot be fetched as a module.
+func moduleVersion() string {
+	if bi, ok := debug.ReadBuildInfo(); ok && strings.HasPrefix(bi.Main.Version, "v") && !strings.HasSuffix(bi.Main.Version, "+dirty") {
+		return bi.Main.Version
+	}
+	return ""
+}
+
 func run(args []string) error {
+	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
+		version := moduleVersion()
+		if version == "" {
+			version = "(development)"
+		}
+		fmt.Printf("vmcp-tools %s (plugin ABI c1)\n", version)
+		return nil
+	}
 	if len(args) == 2 && args[0] == "init" {
 		return initProject(args[1])
 	}
@@ -102,7 +121,7 @@ func run(args []string) error {
 		}
 		return validate(p)
 	}
-	return errors.New("usage: vmcp-tools init DIR | test | mock [--fixtures FILE] [--package FILE | --compiler tinygo|go] | check [--compiler go|tinygo] | build [--compiler go|tinygo] [--raw] | validate FILE")
+	return errors.New("usage: vmcp-tools version | init DIR | test | mock [--fixtures FILE] [--package FILE | --compiler tinygo|go] | check [--compiler go|tinygo] | build [--compiler go|tinygo] [--raw] | validate FILE")
 }
 func command(cmd *exec.Cmd) error {
 	cmd.Stdout = os.Stdout
@@ -126,13 +145,20 @@ func initProject(dir string) error {
 			return err
 		}
 	}
-	version := "v0.0.0"
-	if bi, ok := debug.ReadBuildInfo(); ok && len(bi.Main.Version) > 0 && bi.Main.Version[0] == 'v' {
-		version = bi.Main.Version
+	version := moduleVersion()
+	if version == "" {
+		version = "v0.0.0"
 	}
-	mod := "module example.com/plugin\n\ngo 1.27.0\n\nrequire github.com/bishoku/vmcp-tools " + version + "\n"
-	fmt.Println("Run go mod tidy. For local development first use go mod edit -replace github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools")
-	return os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644)
+	mod := "module example.com/plugin\n\ngo 1.27.2\n\nrequire github.com/bishoku/vmcp-tools " + version + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644); err != nil {
+		return err
+	}
+	fmt.Printf("Created %s with SDK %s.\n", dir, version)
+	if version == "v0.0.0" {
+		fmt.Println("For this development build, first run go mod edit -replace github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools inside the project.")
+	}
+	fmt.Println("In the project directory, run go mod tidy, vmcp-tools test and vmcp-tools mock.")
+	return nil
 }
 func build(compiler string, pack bool, output string) error {
 	var p contract.Package

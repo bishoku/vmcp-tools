@@ -1,26 +1,56 @@
 # vmcp-tools
 
-Experimental Go SDK and local CLI for vMCP Composite REST. The package format may change. No vMCP credentials, signing keys or server connection are required.
+Go SDK and CLI for [vMCP](https://github.com/bishoku/vmcp) Composite REST plugins.
+Build several tools into one WASM package, test it with mock REST responses and
+upload the checked package to a vMCP v3 gateway through the admin console.
 
-## Try the example
+## Install and run the example
 
-From this checkout with Go 1.27.2 or later, TinyGo and wasm-opt on PATH, run the following in a shell. Choose a new directory for the example.
+Use Go 1.27.2 or later, TinyGo 0.45.0 and Binaryen 134.a. Put `tinygo`,
+`wasm-opt` and your Go binary directory on PATH. The CLI and SDK share a Go
+module and version. No gateway credentials are needed to build or test.
+
+**Release status** — v1.0.0 is in preparation. Before the tag exists, use the
+following install command instead of the first line in the release example.
+Review the resolved commit before running code from a development branch.
 
 ```sh
-tools="$PWD"
-go build -o "$tools/bin/vmcp-tools" ./cmd/vmcp-tools
-export PATH="$tools/bin:$PATH"
-vmcp-tools init ../customer-overview
-cd ../customer-overview
-go mod edit -replace="github.com/bishoku/vmcp-tools=$tools"
+rev=$(git ls-remote https://github.com/bishoku/vmcp-tools.git refs/heads/codex/1-sdk-cli | cut -f1)
+test -n "$rev" && go install "github.com/bishoku/vmcp-tools/cmd/vmcp-tools@$rev"
+```
+
+After publication, install the release and run the example as follows.
+
+```sh
+go install github.com/bishoku/vmcp-tools/cmd/vmcp-tools@v1.0.0
+vmcp-tools version
+vmcp-tools init customer-overview
+cd customer-overview
 go mod tidy
 vmcp-tools test
+vmcp-tools check
 vmcp-tools mock
 vmcp-tools build
 vmcp-tools validate plugin.vmcp
+vmcp-tools mock --package plugin.vmcp
 ```
 
-The local replacement pins the SDK to your checkout during development. The generated module path is a placeholder. Change it and edit the example metadata in `plugin.json` for your project. Run build and test only on trusted source code.
+`init` creates a new directory and pins the SDK to the installed CLI version.
+Change the example module path and the package identity in `plugin.json`.
+Run builds only on trusted source. Use synthetic fixtures. Upload the exact
+tested `plugin.vmcp` with its source repository URL. Bind every dependency
+to an eligible REST operation, enable the upstream and expose the selected
+tools on a virtual server. The gateway needs an embedded WASM memory budget.
+
+| Component | v1.0.0 compatibility |
+|---|---|
+| Go API | `github.com/bishoku/vmcp-tools/sdk` |
+| Host | vMCP v3 with embedded Composite REST enabled |
+| Package | ABI `c1`, per-tool dependencies, checked source profile, reset export |
+| Compiler | TinyGo by default, standard Go with `--compiler go` |
+| Plugin version | Chosen by the plugin author independently of the SDK version |
+
+See the [release notes](release-notes/v1.0.0.md) and [Apache 2.0 license](LICENSE).
 
 ## Multiple tools in one WASM module
 
@@ -41,7 +71,7 @@ version. The low-level exchange import remains `vmcp_c0.exchange`.
 
 The overview handler looks up an account, requests orders and payments together, then requests risk only for an overdue balance. Implement the typed handler using `sdk.Context.Call` and `Parallel`. The host maps logical names to targets. Batch results follow request order. The native test supplies a mock batch function. The WASI entry point uses the host import.
 
-Build produces a single JSON file containing the manifest and base64 WASM reactor. Validate checks the experimental envelope, ABI names and module shape locally. It cannot establish origin, grant access or enforce deployment limits. The vMCP v3 admin API accepts this package.
+Build produces a single JSON file containing the manifest and base64 WASM reactor. Validate checks the package envelope, ABI names and module shape locally. It cannot establish origin, grant access or enforce deployment limits. The vMCP v3 admin API accepts this package.
 
 ## Test compiled plugins locally
 
@@ -73,11 +103,14 @@ state need separate integration tests.
 
 ## Compatibility
 
-The canonical contract lives in the vMCP repository under `core/internal/plugincontract`. This repository pins a copy under `internal/contract`. Update both together when changing the ABI. The vMCP experiment's `verify.sh` compares them and runs a generated package against the host. The SDK has no host runtime dependency.
+The canonical contract lives in the vMCP repository under `core/internal/plugincontract`. This repository pins a copy under `internal/contract`. Update both together when changing the ABI. The vMCP CI builds and exercises the generated package against the host. The SDK has no host runtime dependency.
 
-Run `go test -race ./...` and `go vet ./...` before submitting changes.
+For local changes, build the CLI from the checkout and run
+`go mod edit -replace=github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools`
+in the generated project before `go mod tidy`. Versioned installs need no replacement.
+See [release verification](RELEASING.md) for the clean installation test.
 
-## C0 allocation experiment
+## Standard Go package optimization
 
 With --compiler go the CLI coalesces nearby active data segments in freshly linked Go
 reactors. This trades some package size for less work on every instantiation.
@@ -126,7 +159,7 @@ separate guest state for each request.
 ## Compiler selection
 
 TinyGo is the default for check, mock and build. Install TinyGo and wasm-opt on
-PATH or select standard Go explicitly with `--compiler go`. There is no automatic fallback. The C0 example was tested with [TinyGo 0.45.0](https://github.com/tinygo-org/tinygo/releases/tag/v0.45.0),
+PATH or select standard Go explicitly with `--compiler go`. There is no automatic fallback. The example was tested with [TinyGo 0.45.0](https://github.com/tinygo-org/tinygo/releases/tag/v0.45.0),
 Go 1.27.2 and Binaryen 134.a. No compiler is needed on the gateway.
 
 ```sh
