@@ -1,0 +1,97 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestMockJSON(t *testing.T) {
+	if !sameJSON([]byte(`{"a":1,"b":null}`), []byte(`{"b":null,"a":1}`)) || sameJSON([]byte("9007199254740993"), []byte("9007199254740992")) {
+		t.Fatal("JSON comparison lost precision or depended on key order")
+	}
+}
+func TestMockCompiler(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	if err := run([]string{"mock"}); err == nil || !strings.Contains(err.Error(), "TinyGo") {
+		t.Fatalf("default compiler: %v", err)
+	}
+	for _, c := range []string{"go", "tinygo"} {
+		if err := run([]string{"mock", "--compiler", c, "--package", "p"}); err == nil || !strings.Contains(err.Error(), "cannot select") {
+			t.Fatal(err)
+		}
+	}
+}
+func TestCompiledMock(t *testing.T) {
+	if os.Getenv("VMCP_TEST_TINYGO") != "1" {
+		t.Skip("set VMCP_TEST_TINYGO=1")
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "plugin")
+	if err := initProject(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	t.Setenv("GOWORK", "off")
+	write := func(name string, b []byte) {
+		t.Helper()
+		if err := os.WriteFile(name, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", []byte("module example.org/plugin\ngo 1.27.0\nrequire github.com/bishoku/vmcp-tools v0.0.0\nreplace github.com/bishoku/vmcp-tools => "+root+"\n"))
+	must := func(args ...string) {
+		t.Helper()
+		if err := run(args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := command(exec.Command("go", "mod", "tidy")); err != nil {
+		t.Fatal(err)
+	}
+	must("build")
+	must("mock", "--package", "plugin.vmcp")
+	write("broken.go", []byte("//go:build tinygo\n\npackage main\nvar _ = tinyGoOnlyCompileError\n"))
+	if err := run([]string{"mock"}); err == nil {
+		t.Fatal("stale package hid TinyGo compile error")
+	}
+	t.Setenv("PATH", t.TempDir())
+	must("mock", "--package", "plugin.vmcp")
+	for _, tc := range []string{"wrong args", "missing", "extra", "wrong result", "undeclared"} {
+		b, err := os.ReadFile("mock.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cases []scenario
+		if err = json.Unmarshal(b, &cases); err != nil {
+			t.Fatal(err)
+		}
+		s := &cases[0]
+		switch tc {
+		case "wrong args":
+			s.Batches[0][0].Args = json.RawMessage("{}")
+		case "missing":
+			s.Batches = s.Batches[:1]
+		case "extra":
+			s.Batches = append(s.Batches, s.Batches[0])
+		case "wrong result":
+			s.Want = json.RawMessage("null")
+		case "undeclared":
+			s.Batches[0][0].Name = "unknown"
+		}
+		b, err = json.Marshal(cases)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("bad.json", b)
+		if err := run([]string{"mock", "--package", "plugin.vmcp", "--fixtures", "bad.json"}); err == nil {
+			t.Errorf("accepted %s", tc)
+		}
+	}
+}

@@ -4,7 +4,7 @@ Experimental Go SDK and local CLI for vMCP Composite REST. The C0 format may cha
 
 ## Try the example
 
-From this checkout with Go 1.27.2 or later, run the following in a shell. Choose a new directory for the example.
+From this checkout with Go 1.27.2 or later, TinyGo and wasm-opt on PATH, run the following in a shell. Choose a new directory for the example.
 
 ```sh
 tools="$PWD"
@@ -15,6 +15,7 @@ cd ../customer-overview
 go mod edit -replace="github.com/bishoku/vmcp-tools=$tools"
 go mod tidy
 vmcp-tools test
+vmcp-tools mock
 vmcp-tools build
 vmcp-tools validate plugin.vmcp
 ```
@@ -25,19 +26,47 @@ The example looks up an account, requests orders and payments together, then req
 
 Build produces a single JSON file containing the manifest and base64 WASM reactor. Validate checks the experimental envelope, ABI names and module shape locally. It cannot establish origin, grant access or enforce deployment limits. Admin upload is planned in vMCP.
 
+## Test compiled plugins locally
+
+`vmcp-tools test` runs native Go tests. Run `vmcp-tools mock` during development
+to compile the current sources with TinyGo and execute the real WASI reactor.
+The temporary build leaves any existing plugin.vmcp untouched. Compiler errors,
+traps and mismatches fail the command. Use synthetic data because mismatch
+diagnostics can print arguments and results.
+
+```sh
+vmcp-tools mock --fixtures mock.json
+vmcp-tools mock --compiler go
+vmcp-tools mock --package plugin.vmcp --fixtures mock.json
+```
+
+The last command tests the exact upload bytes without a compiler. The generated
+[mock.json](cmd/vmcp-tools/template/mock.json) exercises both branches. Each
+scenario has a name, input, ordered batches and expected final JSON in want.
+Each batch lists the logical name, args and projected reply of each call in
+submission order. Missing, extra or undeclared calls fail. Object key order
+is ignored. Numeric tokens must match exactly, including large IDs.
+
+The runner compiles the module once and creates a fresh instance per case.
+It shares the worker exchange implementation and allows no live service calls.
+Local limits are 5 seconds per case, 64 MiB linear memory, 64 calls, 256 KiB
+per message and 16 MiB total exchange traffic. Fixtures exercise plugin logic.
+Gateway authorization, HTTP mapping, scheduling, deployment limits and pooled
+state need separate integration tests.
+
 ## Compatibility
 
-The canonical contract lives in the vMCP repository under `experiments/composite/contract/package.go`. This repository pins a copy under `internal/contract`. Update both together during C0. The vMCP experiment's `verify.sh` compares them and runs a generated package against the host. The SDK has no host runtime dependency.
+The canonical contract lives in the vMCP repository under `experiments/composite/contract`. This repository pins a copy under `internal/contract`. Update both together during C0. The vMCP experiment's `verify.sh` compares them and runs a generated package against the host. The SDK has no host runtime dependency.
 
 Run `go test -race ./...` and `go vet ./...` before submitting changes.
 
 ## C0 allocation experiment
 
-By default the CLI coalesces nearby active data segments in freshly linked Go
+With --compiler go the CLI coalesces nearby active data segments in freshly linked Go
 reactors. This trades some package size for less work on every instantiation.
 Only disjoint constant offsets in private zero-initialized Go memory are eligible.
 The transform preserves other sections and skips unsupported layouts, including
-modules with a data count section. Padding is bounded. Use `build --raw` to keep
+modules with a data count section. Padding is bounded. Use `build --compiler go --raw` to keep
 the original linker output for comparison. Existing packages need rebuilding
 to benefit. Package bytes change, so publish a new version when replacing one.
 
@@ -77,15 +106,15 @@ saved Batch functions. This protects the callback lifetime only. Pooled
 instances can retain data in guest code or dependencies. Use isolated mode
 when callers require separate guest state.
 
-## Experimental TinyGo builds
+## Compiler selection
 
-Go remains the default. To try a smaller package, put TinyGo and wasm-opt on
-PATH. The C0 example was tested with [TinyGo 0.45.0](https://github.com/tinygo-org/tinygo/releases/tag/v0.45.0),
+TinyGo is the default for check, mock and build. Install TinyGo and wasm-opt on
+PATH or select standard Go explicitly with `--compiler go`. There is no automatic fallback. The C0 example was tested with [TinyGo 0.45.0](https://github.com/tinygo-org/tinygo/releases/tag/v0.45.0),
 Go 1.27.2 and Binaryen 134.a. No compiler is needed on the vMCP worker.
 
 ```sh
-vmcp-tools check --compiler tinygo
-vmcp-tools build --compiler tinygo --pooled
+vmcp-tools check
+vmcp-tools build --pooled
 vmcp-tools validate plugin.vmcp
 ```
 

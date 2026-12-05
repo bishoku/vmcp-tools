@@ -15,7 +15,7 @@ import (
 	"runtime/debug"
 )
 
-//go:embed template/*.go template/plugin.json
+//go:embed template/*.go template/plugin.json template/mock.json
 var template embed.FS
 
 func main() {
@@ -31,9 +31,14 @@ func run(args []string) error {
 	if len(args) == 1 && args[0] == "test" {
 		return command(exec.Command("go", "test", "./..."))
 	}
-	if len(args) > 0 && (args[0] == "check" || args[0] == "build") {
+	if len(args) > 0 && (args[0] == "check" || args[0] == "build" || args[0] == "mock") {
 		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-		compiler := flags.String("compiler", "go", "go or experimental tinygo")
+		compiler := flags.String("compiler", "tinygo", "tinygo or go")
+		var fixture, artifact string
+		if args[0] == "mock" {
+			flags.StringVar(&fixture, "fixtures", "mock.json", "scenario file")
+			flags.StringVar(&artifact, "package", "", "existing package instead of building source")
+		}
 		var raw, pooled bool
 		if args[0] == "build" {
 			flags.BoolVar(&raw, "raw", false, "preserve Go linker output")
@@ -48,13 +53,42 @@ func run(args []string) error {
 		if *compiler != "go" && *compiler != "tinygo" {
 			return errors.New("compiler must be go or tinygo")
 		}
+		if args[0] == "mock" && artifact != "" {
+			selected := false
+			flags.Visit(func(f *flag.Flag) {
+				if f.Name == "compiler" {
+					selected = true
+				}
+			})
+			if selected {
+				return errors.New("cannot select compiler for an existing package")
+			}
+			return mockFile(artifact, fixture)
+		}
+		if *compiler == "tinygo" {
+			if _, err := exec.LookPath("tinygo"); err != nil {
+				return errors.New("install TinyGo and wasm-opt on PATH or explicitly select --compiler go")
+			}
+		}
 		if args[0] == "check" {
 			return checkSource(*compiler)
 		}
 		if raw && *compiler != "go" {
 			return errors.New("--raw applies only to the Go linker")
 		}
-		return build(*compiler, !raw, pooled)
+		if args[0] == "mock" {
+			dir, err := os.MkdirTemp("", "vmcp-mock-*")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(dir)
+			file := filepath.Join(dir, "plugin.vmcp")
+			if err := build(*compiler, true, false, file); err != nil {
+				return err
+			}
+			return mockFile(file, fixture)
+		}
+		return build(*compiler, !raw, pooled, "plugin.vmcp")
 	}
 	if len(args) == 2 && args[0] == "validate" {
 		p, err := contract.Read(args[1])
@@ -63,7 +97,7 @@ func run(args []string) error {
 		}
 		return validate(p)
 	}
-	return errors.New("usage: vmcp-tools init DIR | test | check [--compiler go|tinygo] | build [--compiler go|tinygo] [--raw] [--pooled] | validate FILE")
+	return errors.New("usage: vmcp-tools init DIR | test | mock [--fixtures FILE] [--package FILE | --compiler tinygo|go] | check [--compiler go|tinygo] | build [--compiler go|tinygo] [--raw] [--pooled] | validate FILE")
 }
 func command(cmd *exec.Cmd) error {
 	cmd.Stdout = os.Stdout
@@ -95,7 +129,7 @@ func initProject(dir string) error {
 	fmt.Println("Run go mod tidy. For local development first use go mod edit -replace github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools")
 	return os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644)
 }
-func build(compiler string, pack, pooled bool) error {
+func build(compiler string, pack, pooled bool, output string) error {
 	var p contract.Package
 	if pooled {
 		if err := checkSource(compiler); err != nil {
@@ -150,7 +184,7 @@ func build(compiler string, pack, pooled bool) error {
 	if err = validate(p); err != nil {
 		return err
 	}
-	return os.WriteFile("plugin.vmcp", b, 0644)
+	return os.WriteFile(output, b, 0644)
 }
 func validate(p contract.Package) error {
 	ctx := context.Background()
