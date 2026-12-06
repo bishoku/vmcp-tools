@@ -2,21 +2,21 @@
 
 Go SDK and CLI for [vMCP](https://github.com/bishoku/vmcp) Composite REST plugins.
 Build several tools into one WASM package, test it with mock REST responses and
-upload the checked package through the admin console or the development CLI.
+upload the checked package through the admin console or the CLI.
 
 The SDK uses root tags such as `v1.0.0`. The CLI uses separate tags such as
-[`cli/v1.1.0`](https://github.com/bishoku/vmcp-tools/releases/tag/cli/v1.1.0).
+[`cli/v1.2.0`](https://github.com/bishoku/vmcp-tools/releases/tag/cli/v1.2.0).
 Use the bare version in Go commands. Existing SDK imports and project pins
 stay valid. See [release procedures](RELEASING.md) for workspace testing.
 
 ## Inspect vMCP and import REST contracts
 
-The [management guide](cli/MANAGEMENT.md) covers building the development CLI,
+The [management guide](cli/MANAGEMENT.md) covers building the CLI,
 connecting to a control plane, discovering authorized operations and generating
 typed Go calls and mock entries. Select several operations across providers
 with `composite-rest dependency add`. Build and upload a checked catalog version
 with `composite-rest publish`. Use `composite-rest dependency diff --check`
-to detect drift in CI. These commands are newer than the v1.1.0 installation below.
+to detect drift in CI.
 
 ## Create a plugin
 
@@ -24,7 +24,7 @@ Install the CLI with Go 1.27.4 or later. Put the Go binary directory on PATH.
 The CLI defaults to TinyGo with wasm-opt. Pass `--compiler go` for standard Go.
 
 ```sh
-go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.1.0
+go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.2.0
 vmcp-tools composite-rest initialize example.org/customers
 cd customers
 go mod tidy
@@ -114,7 +114,7 @@ bindings separately in the gateway. Local generation and builds use saved contra
 | Compiler | TinyGo by default, standard Go with `--compiler go` |
 | Plugin version | Chosen by the plugin author independently of the SDK version |
 
-See the [release notes](cli/release-notes/v1.1.0.md) and [Apache 2.0 license](LICENSE).
+See the [release notes](cli/release-notes/v1.2.0.md) and [Apache 2.0 license](LICENSE).
 
 ## Prebuilt CLI archives
 
@@ -127,7 +127,7 @@ Verify the Apple Silicon download with Cosign 3. For a manual backfill from main
 
 ```sh
 set -eu
-tag=v1.1.0
+tag=v1.2.0
 ref=refs/tags/cli/$tag
 archive="vmcp-tools_${tag}_darwin_arm64.tar.gz"
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
