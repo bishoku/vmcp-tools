@@ -1,24 +1,29 @@
-package main
+package app
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bishoku/vmcp-tools/internal/contract"
 	"go/format"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/bishoku/vmcp-tools/cli/internal/dependency"
+	"github.com/bishoku/vmcp-tools/internal/contract"
 )
 
 const defaultSDK = "v1.0.0"
 const config = "vmcp.json"
 
 type binding struct {
-	Upstream  string `json:"upstream"`
-	Operation string `json:"operation"`
+	Tools     []string             `json:"tools,omitempty"`
+	Contract  *dependency.Contract `json:"contract,omitempty"`
+	Upstream  string               `json:"upstream"`
+	Operation string               `json:"operation"`
 }
 type project struct {
 	Name     string             `json:"name"`
@@ -34,6 +39,7 @@ func ask(label string) (string, error) {
 	_, err := fmt.Scanln(&s)
 	return s, err
 }
+
 func pretty(v any) []byte {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -41,6 +47,7 @@ func pretty(v any) []byte {
 	}
 	return append(b, '\n')
 }
+
 func initialize(a []string) error {
 
 	if len(a) == 0 {
@@ -84,10 +91,12 @@ func initialize(a []string) error {
 	fmt.Printf("Created %s. Inside it run go mod tidy and vmcp-tools composite-rest tool add.\n", dir)
 	return nil
 }
+
 func syncManaged() error {
 	_, _, e := generate()
 	return e
 }
+
 func toolFile(n string) string { return "tool_" + n + "_handler.go" }
 func addTool(n string) error {
 	if err := syncManaged(); err != nil {
@@ -113,6 +122,7 @@ func addTool(n string) error {
 	fmt.Println("Edit", file, "and fill in @description, then run vmcp-tools composite-rest generate")
 	return nil
 }
+
 func describeTool(n string) error {
 	m, p, e := generate()
 	if e != nil {
@@ -136,8 +146,9 @@ func describeTool(n string) error {
 	}{t, bindings})))
 	return nil
 }
+
 func removeTool(n string) error {
-	m, _, e := generate()
+	m, p, e := generate()
 	if e != nil {
 		return e
 	}
@@ -152,12 +163,21 @@ func removeTool(n string) error {
 	if e := os.Rename(file, backup); e != nil {
 		return e
 	}
-	if _, _, e := generate(); e != nil {
+	changed := false
+	for key, b := range p.Bindings {
+		if slices.Contains(b.Tools, n) {
+			b.Tools = slices.DeleteFunc(b.Tools, func(t string) bool { return t == n })
+			p.Bindings[key] = b
+			changed = true
+		}
+	}
+	if _, _, e := render(p, changed); e != nil {
 		return errors.Join(e, os.Rename(backup, file))
 	}
 	fmt.Println("Archived", backup)
 	return nil
 }
+
 func symbol(n string) string { return strings.NewReplacer("_", "_u", "-", "_h", ".", "_d").Replace(n) }
 
 const toolStub = `package main

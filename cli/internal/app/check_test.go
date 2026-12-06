@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"os"
@@ -17,6 +17,7 @@ func TestProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
 func TestTargetGraph(t *testing.T) {
 	d := t.TempDir()
 	t.Chdir(d)

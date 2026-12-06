@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"encoding/json"
@@ -14,6 +14,7 @@ func TestMockJSON(t *testing.T) {
 		t.Fatal("JSON comparison lost precision or depended on key order")
 	}
 }
+
 func TestMockCompiler(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if err := fixtureCommand([]string{"mock"}); err == nil || !strings.Contains(err.Error(), "TinyGo") {
@@ -25,6 +26,7 @@ func TestMockCompiler(t *testing.T) {
 		}
 	}
 }
+
 func TestCompiledMock(t *testing.T) {
 	if os.Getenv("VMCP_TEST_TINYGO") != "1" {
 		t.Skip("set VMCP_TEST_TINYGO=1")

@@ -1,9 +1,8 @@
-package main
+package app
 
 import (
 	"errors"
 	"fmt"
-	"github.com/bishoku/vmcp-tools/internal/contract"
 	"go/ast"
 	"go/format"
 	"go/parser"
@@ -11,9 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/bishoku/vmcp-tools/cli/internal/dependency"
+	"github.com/bishoku/vmcp-tools/internal/contract"
 )
 
 const entry = "generated_wasip1.go"
@@ -28,15 +31,24 @@ func reset() uint32 { return sdk.Reset() }
 `
 
 func generate() (m contract.Manifest, p project, err error) {
-	b, e := os.ReadFile(config)
+	p, err = loadProject()
+	if err != nil {
+		return m, p, err
+	}
+	return render(p, false)
+}
+
+func saveProject(p project) error { _, _, err := render(p, true); return err }
+func render(p project, save bool) (m contract.Manifest, _ project, err error) {
+	pins := map[string]*dependency.Contract{}
+	for n, b := range p.Bindings {
+		if b.Contract != nil {
+			pins[n] = b.Contract
+		}
+	}
+	helpers, e := dependency.Generate(pins)
 	if e != nil {
-		return m, p, fmt.Errorf("run in a composite-rest initialize project: %w", e)
-	}
-	if e = contract.Decode(b, &p); e != nil {
 		return m, p, e
-	}
-	if !valid.MatchString(p.Name) || p.Version == "" || p.Bindings == nil {
-		return m, p, errors.New("invalid vmcp.json")
 	}
 	m = contract.Manifest{ABI: "c1", Name: p.Name, Version: p.Version}
 	files, e := filepath.Glob("*.go")
@@ -46,11 +58,19 @@ func generate() (m contract.Manifest, p project, err error) {
 	types := definitions{}
 	handlers := map[string]*ast.FuncDecl{}
 	var names []string
+	files = slices.DeleteFunc(files, func(f string) bool { return f == helpersFile })
+	if len(helpers) > 0 {
+		files = append(files, helpersFile)
+	}
 	for _, file := range files {
 		if file == entry || strings.HasSuffix(file, "_test.go") {
 			continue
 		}
-		f, e := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments)
+		var source any
+		if file == helpersFile {
+			source = helpers
+		}
+		f, e := parser.ParseFile(token.NewFileSet(), file, source, parser.ParseComments)
 		if e != nil {
 			return m, p, e
 		}
@@ -65,11 +85,17 @@ func generate() (m contract.Manifest, p project, err error) {
 			switch x := d.(type) {
 			case *ast.FuncDecl:
 				if x.Recv == nil {
+					if file == helpersFile && handlers[x.Name.Name] != nil {
+						return m, p, fmt.Errorf("generated function conflicts with %s", x.Name.Name)
+					}
 					handlers[x.Name.Name] = x
 				}
 			case *ast.GenDecl:
 				for _, s := range x.Specs {
 					if t, ok := s.(*ast.TypeSpec); ok {
+						if file == helpersFile && types[t.Name.Name] != nil {
+							return m, p, fmt.Errorf("generated type conflicts with %s", t.Name.Name)
+						}
 						types[t.Name.Name] = t.Type
 					}
 				}
@@ -93,6 +119,13 @@ func generate() (m contract.Manifest, p project, err error) {
 			return m, p, fmt.Errorf("%s output: %w", n, e)
 		}
 		desc, deps := metadata(f)
+		for name, b := range p.Bindings {
+			if slices.Contains(b.Tools, n) {
+				deps = append(deps, name)
+			}
+		}
+		sort.Strings(deps)
+		deps = slices.Compact(deps)
 		m.Tools = append(m.Tools, contract.Tool{Name: n, Description: desc, Dependencies: deps, InputSchema: pretty(in), OutputSchema: pretty(object(schema{"result": out}, []string{"result"}))})
 		fmt.Fprintf(&code, "\n//go:wasmexport vmcp_tool_%s\nfunc export%s(){sdk.Run(handle_%s)}\n", n, id, id)
 	}
@@ -103,11 +136,13 @@ func generate() (m contract.Manifest, p project, err error) {
 	if e != nil {
 		return m, p, e
 	}
-	if e = replaceGenerated(entry, src); e != nil {
-		return m, p, e
+	filesOut := []projectFile{{helpersFile, helpers}, {entry, src}, {"plugin.json", pretty(m)}}
+	if save {
+		filesOut = append(filesOut, projectFile{config, pretty(p)})
 	}
-	return m, p, replaceGenerated("plugin.json", pretty(m))
+	return m, p, commitFiles(filesOut)
 }
+
 func replaceGenerated(path string, data []byte) error {
 	old, e := os.ReadFile(path)
 	if e == nil && string(old) == string(data) {
@@ -127,6 +162,7 @@ func replaceGenerated(path string, data []byte) error {
 	}
 	return os.Rename(f.Name(), path)
 }
+
 func metadata(f *ast.FuncDecl) (string, []string) {
 	seen := map[string]bool{}
 	var lines []string
@@ -183,6 +219,7 @@ type definitions map[string]ast.Expr
 func object(props schema, required []string) schema {
 	return schema{"type": "object", "properties": props, "required": required, "additionalProperties": false}
 }
+
 func (d definitions) schema(expr ast.Expr, depth int) (schema, error) {
 	if depth > 32 {
 		return nil, errors.New("recursive or deeply nested type")

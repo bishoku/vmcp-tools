@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bytes"
@@ -23,8 +23,9 @@ func guestCommand(compiler, action string, args ...string) *exec.Cmd {
 		opts = append(opts, "-target=wasip1")
 	}
 	cmd := exec.Command(compiler, append(opts, args...)...)
+	cmd.Env = pluginEnvironment()
 	if compiler == "go" {
-		cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0")
+		cmd.Env = append(cmd.Env, "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0")
 	}
 	return cmd
 }

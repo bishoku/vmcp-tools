@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"errors"
@@ -8,10 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bishoku/vmcp-tools/cli/internal/console"
 	"github.com/spf13/cobra"
 )
 
-func run(args []string) error {
+func Run(args []string) error {
 	return execute(args, func() error {
 		// Preserve hand-authored c1 packages without rewriting their schemas.
 		if _, err := os.Stat(config); os.IsNotExist(err) {
@@ -30,7 +31,12 @@ func execute(args []string, prepare func() error) error {
 	}
 	root := &cobra.Command{Use: "vmcp-tools", Short: "Develop and manage vMCP resources", Version: version + " (default SDK " + defaultSDK + ", plugin ABI c1)", SilenceUsage: true, SilenceErrors: true}
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
-	root.AddCommand(newCompositeCommand(prepare), &cobra.Command{Use: "version", Short: "Print CLI and plugin ABI versions", Args: cobra.NoArgs, Run: func(c *cobra.Command, _ []string) { fmt.Fprintln(c.OutOrStdout(), root.Name(), root.Version) }})
+	options := &console.Options{}
+	options.Install(root)
+	composite := newCompositeCommand(prepare)
+	composite.AddCommand(dependencyCommands(options))
+	serializeProjectWrites(composite)
+	root.AddCommand(composite, &cobra.Command{Use: "version", Short: "Print CLI and plugin ABI versions", Args: cobra.NoArgs, Run: func(c *cobra.Command, _ []string) { fmt.Fprintln(c.OutOrStdout(), root.Name(), root.Version) }})
 	root.SetArgs(args)
 	return root.Execute()
 }
@@ -95,6 +101,7 @@ func sourceCommand(name, summary string, prepare func() error, action func(strin
 	}
 	return c
 }
+
 func newCheckCommand(prepare func() error) *cobra.Command {
 	return sourceCommand("check", "Check the manifest and stateless source rules", prepare, func(compiler string) error {
 		if _, e := readManifest(); e != nil {
@@ -103,6 +110,7 @@ func newCheckCommand(prepare func() error) *cobra.Command {
 		return checkSource(compiler)
 	})
 }
+
 func newBuildCommand(prepare func() error) *cobra.Command {
 	var raw bool
 	c := sourceCommand("build", "Compile and validate plugin.vmcp", prepare, func(compiler string) error {
@@ -114,6 +122,7 @@ func newBuildCommand(prepare func() error) *cobra.Command {
 	c.Flags().BoolVar(&raw, "raw", false, "Preserve standard Go linker output")
 	return c
 }
+
 func newMockCommand(prepare func() error) *cobra.Command {
 	var fixture, artifact string
 	c := sourceCommand("mock", "Run fixture scenarios against source or a package", prepare, func(compiler string) error {

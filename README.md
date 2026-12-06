@@ -9,6 +9,13 @@ The SDK uses root tags such as `v1.0.0`. The CLI uses separate tags such as
 Use the bare version in Go commands. Existing SDK imports and project pins
 stay valid. See [release procedures](RELEASING.md) for workspace testing.
 
+## Inspect vMCP and import REST contracts
+
+The [management guide](cli/MANAGEMENT.md) covers building the development CLI,
+connecting to a control plane, discovering authorized operations and generating
+typed Go calls and mock entries. Use `composite-rest dependency diff --check`
+to detect drift in CI. These commands are newer than the v1.1.0 installation below.
+
 ## Create a plugin
 
 Install the CLI with Go 1.27.4 or later. Put the Go binary directory on PATH.
@@ -95,7 +102,7 @@ Optionally document intended gateway bindings in `vmcp.json`.
 ```
 
 Describe prints null for unknown mappings. Configure and verify actual
-bindings separately in the gateway. No gateway credentials are needed locally.
+bindings separately in the gateway. Local generation and builds use saved contracts. Online discovery uses management credentials.
 
 | Component | v1.0.0 compatibility |
 |---|---|
@@ -139,8 +146,8 @@ independently of archive publication.
 ## Multiple tools in one WASM module
 
 One package version contains one reactor and one or more named tools. See
-[plugin.json](cli/cmd/vmcp-tools/testdata/reactor/plugin.json) and
-[the Go exports](cli/cmd/vmcp-tools/testdata/reactor/entry_wasip1.go). For each tool,
+[plugin.json](cli/internal/app/testdata/reactor/plugin.json) and
+[the Go exports](cli/internal/app/testdata/reactor/entry_wasip1.go). For each tool,
 the generator writes its name, dependencies and schemas to the `c1` manifest
 and exports a zero-argument function named `vmcp_tool_<name>`
 that calls `sdk.Run(handler)`. The handler returns the value inside `result`.
@@ -172,7 +179,7 @@ vmcp-tools composite-rest mock --package plugin.vmcp --fixtures mock.json
 ```
 
 The last command tests the exact upload bytes without a compiler. The generated
-[mock.json](cli/cmd/vmcp-tools/testdata/reactor/mock.json) exercises both branches. Each
+[mock.json](cli/internal/app/testdata/reactor/mock.json) exercises both branches. Each
 scenario has a name, input, ordered batches and expected final JSON in want.
 Each batch lists the logical name, args and projected reply of each call in
 submission order. Missing, extra or undeclared calls fail. Object key order
