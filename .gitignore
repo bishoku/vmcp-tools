@@ -1,0 +1,3 @@
+*.vmcp
+*.wasm
+/bin/
