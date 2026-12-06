@@ -10,26 +10,8 @@ Use Go 1.27.4 or later, TinyGo 0.45.0 and Binaryen 134.a. Put `tinygo`,
 `wasm-opt` and your Go binary directory on PATH. The CLI and SDK share a Go
 module and version. No gateway credentials are needed to build or test.
 
-**Release status** — v1.0.0 is in preparation. The default branch has no
-published module yet. To try the reviewed development branch, run the following
-in a shell, then start the example at `vmcp-tools version`. This temporary
-installer resolves the public commit and keeps Go checksum verification enabled.
-
-```sh
-(
-  set -eu
-  module=github.com/bishoku/vmcp-tools
-  rev=$(git ls-remote "https://$module.git" refs/heads/codex/1-sdk-cli | cut -f1)
-  test -n "$rev"
-  cd "$(mktemp -d)"
-  go mod init example.org/installer
-  version=$(go list -m -f '{{.Version}}' "$module@$rev")
-  go mod edit -require="$module@$version"
-  go install -mod=mod "$module/cmd/vmcp-tools"
-)
-```
-
-After publication, install the release and run the example as follows.
+Install [v1.0.0](https://github.com/bishoku/vmcp-tools/releases/tag/v1.0.0)
+and run the example in a directory where you can create a new project.
 
 ```sh
 go install github.com/bishoku/vmcp-tools/cmd/vmcp-tools@v1.0.0
