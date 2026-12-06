@@ -10,7 +10,7 @@ import subprocess
 import tarfile
 import tempfile
 
-MODULE = "github.com/bishoku/vmcp-tools"
+MODULE = "github.com/bishoku/vmcp-tools/cli"
 
 
 def archive(target, files):
@@ -52,9 +52,9 @@ def build(tag, sha, output):
                    GOOS=system, GOARCH=arch)
                 info = go("version", "-m", str(binary))
                 if f"mod\t{MODULE}\t{tag}\t{meta['Sum']}" not in info:
-                    raise ValueError("binary has unexpected SDK identity")
+                    raise ValueError("binary has unexpected CLI identity")
                 if system == "linux" and arch == "amd64" and os.uname().sysname == "Linux" and os.uname().machine == "x86_64":
-                    if subprocess.check_output([binary, "version"], text=True).strip() != f"vmcp-tools {tag} (plugin ABI c1)":
+                    if subprocess.check_output([binary, "version"], text=True).strip() != f"vmcp-tools {tag} (default SDK v1.0.0, plugin ABI c1)":
                         raise ValueError("unexpected CLI version")
                 archive(output / f"vmcp-tools_{tag}_{system}_{arch}.tar.gz", {
                     "vmcp-tools": binary, "LICENSE": source / "LICENSE", "NOTICE": source / "NOTICE",

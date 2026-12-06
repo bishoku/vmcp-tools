@@ -13,6 +13,7 @@ import (
 	"strings"
 )
 
+const defaultSDK = "v1.0.0"
 const config = "vmcp.json"
 
 type binding struct {
@@ -60,11 +61,7 @@ func initialize(a []string) error {
 	if e := os.Mkdir(dir, 0755); e != nil {
 		return e
 	}
-	// Development builds may have an unpublished VCS pseudo-version.
-	version := moduleVersion()
-	if version == "" || regexp.MustCompile(`[.-][0-9]{14}-[0-9a-f]{12}$`).MatchString(version) {
-		version = "v1.0.0"
-	}
+	version := defaultSDK
 	for _, args := range [][]string{{"mod", "init", a[0]}, {"mod", "edit", "-go=1.27.4", "-require=github.com/bishoku/vmcp-tools@" + version}} {
 		c := exec.Command("go", args...)
 		c.Dir = dir

@@ -29,7 +29,7 @@ func TestCompiledMock(t *testing.T) {
 	if os.Getenv("VMCP_TEST_TINYGO") != "1" {
 		t.Skip("set VMCP_TEST_TINYGO=1")
 	}
-	root, err := filepath.Abs("../..")
+	root, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}

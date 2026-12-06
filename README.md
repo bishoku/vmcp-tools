@@ -4,13 +4,18 @@ Go SDK and CLI for [vMCP](https://github.com/bishoku/vmcp) Composite REST plugin
 Build several tools into one WASM package, test it with mock REST responses and
 upload the checked package to a vMCP v3 gateway through the admin console.
 
+The SDK uses root tags such as `v1.0.0`. The CLI uses separate tags such as
+[`cli/v1.1.0`](https://github.com/bishoku/vmcp-tools/releases/tag/cli/v1.1.0).
+Use the bare version in Go commands. Existing SDK imports and project pins
+stay valid. See [release procedures](RELEASING.md) for workspace testing.
+
 ## Create a plugin
 
-Build this checkout with Go 1.27.4 or later. Put the Go binary directory on PATH.
+Install the CLI with Go 1.27.4 or later. Put the Go binary directory on PATH.
 The CLI defaults to TinyGo with wasm-opt. Pass `--compiler go` for standard Go.
 
 ```sh
-go install ./cmd/vmcp-tools
+go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.1.0
 vmcp-tools composite-rest initialize example.org/customers
 cd customers
 go mod tidy
@@ -59,6 +64,8 @@ Run project commands at the project root. Use `--help` at any level or
 
 ### Generated files
 
+For existing hand-written c1 projects without vmcp.json, test, check, build and mock keep the existing manifest and exports. Generation and tool editing require a managed project.
+
 Edit the name and version in `vmcp.json`. The CLI rewrites `plugin.json`
 and `generated_wasip1.go` on generation, tool commands, test, check, build
 and source-based mock. Use `go generate` after editing when using Go directly.
@@ -98,7 +105,7 @@ bindings separately in the gateway. No gateway credentials are needed locally.
 | Compiler | TinyGo by default, standard Go with `--compiler go` |
 | Plugin version | Chosen by the plugin author independently of the SDK version |
 
-See the [release notes](release-notes/v1.0.0.md) and [Apache 2.0 license](LICENSE).
+See the [release notes](cli/release-notes/v1.1.0.md) and [Apache 2.0 license](LICENSE).
 
 ## Prebuilt CLI archives
 
@@ -107,14 +114,12 @@ When a release includes binaries, choose `darwin` for macOS or `linux` and
 `SHA256SUMS.sigstore.json` from the same release into an empty directory.
 Wait for all three files. The signed manifest covers every archive.
 
-For example, verify a v1.0.0 Apple Silicon download with Cosign 3. The
-v1.0.0 backfill runs from main. For later automatic releases set
-`ref="refs/tags/$tag"`. Only use the exact expected workflow identity.
+Verify the Apple Silicon download with Cosign 3. For a manual backfill from main, use refs/heads/main only after confirming the publishing run.
 
 ```sh
 set -eu
-tag=v1.0.0
-ref=refs/heads/main
+tag=v1.1.0
+ref=refs/tags/cli/$tag
 archive="vmcp-tools_${tag}_darwin_arm64.tar.gz"
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-identity "https://github.com/bishoku/vmcp-tools/.github/workflows/release.yml@$ref" \
@@ -134,8 +139,8 @@ independently of archive publication.
 ## Multiple tools in one WASM module
 
 One package version contains one reactor and one or more named tools. See
-[plugin.json](cmd/vmcp-tools/testdata/reactor/plugin.json) and
-[the Go exports](cmd/vmcp-tools/testdata/reactor/entry_wasip1.go). For each tool,
+[plugin.json](cli/cmd/vmcp-tools/testdata/reactor/plugin.json) and
+[the Go exports](cli/cmd/vmcp-tools/testdata/reactor/entry_wasip1.go). For each tool,
 the generator writes its name, dependencies and schemas to the `c1` manifest
 and exports a zero-argument function named `vmcp_tool_<name>`
 that calls `sdk.Run(handler)`. The handler returns the value inside `result`.
@@ -167,7 +172,7 @@ vmcp-tools composite-rest mock --package plugin.vmcp --fixtures mock.json
 ```
 
 The last command tests the exact upload bytes without a compiler. The generated
-[mock.json](cmd/vmcp-tools/testdata/reactor/mock.json) exercises both branches. Each
+[mock.json](cli/cmd/vmcp-tools/testdata/reactor/mock.json) exercises both branches. Each
 scenario has a name, input, ordered batches and expected final JSON in want.
 Each batch lists the logical name, args and projected reply of each call in
 submission order. Missing, extra or undeclared calls fail. Object key order

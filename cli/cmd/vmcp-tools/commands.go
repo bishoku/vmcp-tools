@@ -11,14 +11,24 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func run(args []string) error { return execute(args, syncManaged) }
+func run(args []string) error {
+	return execute(args, func() error {
+		// Preserve hand-authored c1 packages without rewriting their schemas.
+		if _, err := os.Stat(config); os.IsNotExist(err) {
+			if _, err := os.Stat("plugin.json"); err == nil {
+				return nil
+			}
+		}
+		return syncManaged()
+	})
+}
 
 func execute(args []string, prepare func() error) error {
 	version := moduleVersion()
 	if version == "" {
 		version = "(development)"
 	}
-	root := &cobra.Command{Use: "vmcp-tools", Short: "Develop and manage vMCP resources", Version: version + " (plugin ABI c1)", SilenceUsage: true, SilenceErrors: true}
+	root := &cobra.Command{Use: "vmcp-tools", Short: "Develop and manage vMCP resources", Version: version + " (default SDK " + defaultSDK + ", plugin ABI c1)", SilenceUsage: true, SilenceErrors: true}
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 	root.AddCommand(newCompositeCommand(prepare), &cobra.Command{Use: "version", Short: "Print CLI and plugin ABI versions", Args: cobra.NoArgs, Run: func(c *cobra.Command, _ []string) { fmt.Fprintln(c.OutOrStdout(), root.Name(), root.Version) }})
 	root.SetArgs(args)
@@ -29,7 +39,7 @@ func newCompositeCommand(prepare func() error) *cobra.Command {
 	group := &cobra.Command{Use: "composite-rest", Short: "Develop a Composite REST plugin"}
 	group.AddCommand(
 		&cobra.Command{Use: "initialize [module [directory]]", Short: "Create an empty Go plugin project", Args: cobra.MaximumNArgs(2), RunE: func(_ *cobra.Command, a []string) error { return initialize(a) }},
-		&cobra.Command{Use: "generate", Short: "Refresh plugin.json and WASI exports from Go source", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error { return prepare() }},
+		&cobra.Command{Use: "generate", Short: "Refresh plugin.json and WASI exports from Go source", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error { return syncManaged() }},
 		&cobra.Command{Use: "test", Short: "Refresh generated files and run native Go tests", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
 			if e := prepare(); e != nil {
 				return e

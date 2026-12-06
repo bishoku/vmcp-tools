@@ -10,6 +10,9 @@ on:
         type: string
         required: false
 
+env:
+  GOWORK: "off"
+
 permissions:
   contents: read
 
@@ -42,19 +45,25 @@ jobs:
         run: |
           go mod tidy -diff
           go vet ./...
+          go test -race -count=1 ./...
+          test -z "$(gofmt -l sdk internal)"
+          cd cli
+          go mod tidy -diff
+          go vet ./...
           go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -scan module -C cmd/vmcp-tools
-          test -z "$(gofmt -l cmd sdk internal)"
+          test -z "$(gofmt -l cmd)"
       - name: Exercise native and TinyGo paths
+        working-directory: cli
         run: VMCP_TEST_TINYGO=1 go test -race -count=1 ./...
       - name: Rehearse installation without a local SDK replacement
-        run: scripts/test-install.sh v1.0.0
+        run: scripts/test-install.sh v1.1.0
       - name: Rehearse public CLI packaging without release permissions
         if: github.event_name == 'workflow_dispatch' && inputs.rehearse_tag != ''
         env:
           TAG: ${{ inputs.rehearse_tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/cli/$TAG" --jq .sha)
           python3 scripts/package-cli.py "$TAG" "$sha" "$RUNNER_TEMP/cli"
           cd "$RUNNER_TEMP/cli"
           sha256sum -c SHA256SUMS

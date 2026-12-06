@@ -1,3 +1,4 @@
 *.vmcp
 *.wasm
 /bin/
+/go.work.sum

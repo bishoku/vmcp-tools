@@ -1,0 +1,29 @@
+name: Publish SDK notes
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Approved existing root SDK tag
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require verified main history and publish tagged SDK notes
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
+          test "$(gh api "repos/$GH_REPO/compare/$sha...main" --jq .merge_base_commit.sha)" = "$sha"
+          test "$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$sha" --jq '.workflow_runs[0].conclusion')" = success
+          gh api "repos/$GH_REPO/contents/release-notes/$TAG.md?ref=$sha" --jq .content | base64 -d > notes.md
+          test -s notes.md
+          gh release create "$TAG" --verify-tag --title "vmcp-tools SDK $TAG" --notes-file notes.md --latest=false
