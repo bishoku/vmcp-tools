@@ -25,17 +25,13 @@ export GOWORK=off GOBIN="$tmp/bin" GOMODCACHE="$tmp/mod" GOPATH="$tmp/gopath"
 # Only the synthetic module lacks a public checksum. Verify dependencies normally.
 export GONOSUMDB="$module" GONOPROXY=none GOPROXY="file://$tmp/proxy,${GOPROXY:-https://proxy.golang.org}"
 export PATH="$GOBIN:$PATH"
+smoke="$PWD/scripts/smoke-plugin.sh"
 cd "$tmp"
 go install "$module/cmd/vmcp-tools@$version"
 vmcp-tools version | grep -Fx "vmcp-tools $version (plugin ABI c1)"
-vmcp-tools init sample
+vmcp-tools composite-rest initialize example.org/sample
 cd sample
 go mod tidy
 test "$(go list -m -f '{{.Version}} {{if .Replace}}replaced{{else}}original{{end}}' "$module")" = "$version original"
 go mod verify
-vmcp-tools test
-vmcp-tools check
-vmcp-tools mock
-vmcp-tools build
-vmcp-tools validate plugin.vmcp
-vmcp-tools mock --package plugin.vmcp
+bash "$smoke"

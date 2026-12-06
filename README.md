@@ -4,35 +4,91 @@ Go SDK and CLI for [vMCP](https://github.com/bishoku/vmcp) Composite REST plugin
 Build several tools into one WASM package, test it with mock REST responses and
 upload the checked package to a vMCP v3 gateway through the admin console.
 
-## Install and run the example
+## Create a plugin
 
-Use Go 1.27.4 or later, TinyGo 0.45.0 and Binaryen 134.a. Put `tinygo`,
-`wasm-opt` and your Go binary directory on PATH. The CLI and SDK share a Go
-module and version. No gateway credentials are needed to build or test.
-
-Install [v1.0.0](https://github.com/bishoku/vmcp-tools/releases/tag/v1.0.0)
-and run the example in a directory where you can create a new project.
+Build this checkout with Go 1.27.4 or later. Put the Go binary directory on PATH.
+The CLI defaults to TinyGo with wasm-opt. Pass `--compiler go` for standard Go.
 
 ```sh
-go install github.com/bishoku/vmcp-tools/cmd/vmcp-tools@v1.0.0
-vmcp-tools version
-vmcp-tools init customer-overview
-cd customer-overview
+go install ./cmd/vmcp-tools
+vmcp-tools composite-rest initialize example.org/customers
+cd customers
 go mod tidy
-vmcp-tools test
-vmcp-tools check
-vmcp-tools mock
-vmcp-tools build
-vmcp-tools validate plugin.vmcp
-vmcp-tools mock --package plugin.vmcp
+vmcp-tools composite-rest tool add lookup
 ```
 
-`init` creates a new directory and pins the SDK to the installed CLI version.
-Change the example module path and the package identity in `plugin.json`.
-Run builds only on trusted source. Use synthetic fixtures. Upload the exact
-tested `plugin.vmcp` with its source repository URL. Bind every dependency
-to an eligible REST operation, enable the upstream and expose the selected
-tools on a virtual server. The gateway needs an embedded WASM memory budget.
+Omit the module or tool name to be prompted. The final module segment names
+the directory unless you supply a second argument. The WASI package stays
+`main`. Development builds use the published SDK v1.0.0 by default.
+
+Replace the stub in `tool_lookup_handler.go` with a handler like this.
+
+```go
+package main
+
+import "github.com/bishoku/vmcp-tools/sdk"
+
+type Input struct {
+    ID string `json:"id" description:"Customer identifier."`
+}
+type Output struct {
+    Name string `json:"name" description:"Display name"`
+}
+
+// @description Look up a customer.
+func handle_lookup(c sdk.Context, in Input) (Output, error) {
+    var out Output
+    err := c.Call("customer", in, &out)
+    return out, err
+}
+```
+
+```sh
+vmcp-tools composite-rest generate
+vmcp-tools composite-rest tool list
+vmcp-tools composite-rest tool describe lookup
+vmcp-tools composite-rest test
+vmcp-tools composite-rest build --compiler go
+vmcp-tools composite-rest validate plugin.vmcp
+```
+
+Run project commands at the project root. Use `--help` at any level or
+`vmcp-tools completion --help` for shell setup. To retire a handler, run
+`vmcp-tools composite-rest tool remove lookup`. Restore the archived
+`.go.removed` file by dropping the final suffix and regenerating.
+
+### Generated files
+
+Edit the name and version in `vmcp.json`. The CLI rewrites `plugin.json`
+and `generated_wasip1.go` on generation, tool commands, test, check, build
+and source-based mock. Use `go generate` after editing when using Go directly.
+An empty project is a draft. ABI c1 requires a tool and at least one dependency
+per tool before packaging. Add your own scenarios to the empty `mock.json`.
+
+Keep each generated filename and handler name. Local struct names can change.
+Only handler comment lines marked `@description` become public tool text.
+Repeat the annotation for multiple lines. An empty or missing annotation omits
+the description. Ordinary handler comments stay private to the source.
+Only non-empty `description` struct tags describe input and output fields.
+Field comments are ignored. JSON tags control names, ignored fields
+and optionality (`omitempty` or `omitzero`). Use plain local structs, scalar
+fields and arrays or slices. Supply non-null values for present pointers and
+slices. Imported types, custom marshaling and build-specific schema variants
+are outside the generator's supported subset.
+
+The generator reads literal names in direct `Call` and explicit `sdk.Request`
+literals in the handler body. For helpers, constants or dynamic calls, add
+a handler comment such as `// @depends customer orders`. Declare every possible
+logical name. Review inferred names with `tool describe`.
+
+Optionally document intended gateway bindings in `vmcp.json`.
+
+```json
+{"name":"customers","version":"0.1.0","bindings":{"customer":{"upstream":"crm","operation":"getCustomer"}}}
+```
+
+Describe prints null for unknown mappings. Configure and verify actual
+bindings separately in the gateway. No gateway credentials are needed locally.
 
 | Component | v1.0.0 compatibility |
 |---|---|
@@ -78,16 +134,16 @@ independently of archive publication.
 ## Multiple tools in one WASM module
 
 One package version contains one reactor and one or more named tools. See
-[plugin.json](cmd/vmcp-tools/template/plugin.json) and
-[the Go exports](cmd/vmcp-tools/template/entry_wasip1.go). For each tool,
-declare its name, logical dependencies, input schema and MCP output schema in
-the `c1` manifest. Export a zero-argument function named `vmcp_tool_<name>`
+[plugin.json](cmd/vmcp-tools/testdata/reactor/plugin.json) and
+[the Go exports](cmd/vmcp-tools/testdata/reactor/entry_wasip1.go). For each tool,
+the generator writes its name, dependencies and schemas to the `c1` manifest
+and exports a zero-argument function named `vmcp_tool_<name>`
 that calls `sdk.Run(handler)`. The handler returns the value inside `result`.
 The host supplies the wrapper. Build checks the named exports against the
 manifest. Each mock scenario selects its handler with `tool` and expects the
 raw handler value in `want`. The caller cannot route by adding a field to input.
 
-The example exposes `overview` and `account`. Only the former can request risk.
+The integration test fixture exposes `overview` and `account`. Only the former can request risk.
 Both ship together. To upgrade a legacy `c0` package, move dependencies into
 each tool, add schemas, rename the export, update fixtures and bump the package
 version. The low-level exchange import remains `vmcp_c0.exchange`.
@@ -98,20 +154,20 @@ Build produces a single JSON file containing the manifest and base64 WASM reacto
 
 ## Test compiled plugins locally
 
-`vmcp-tools test` runs native Go tests. Run `vmcp-tools mock` during development
+`vmcp-tools composite-rest test` runs native Go tests. Run `vmcp-tools composite-rest mock` during development
 to compile the current sources with TinyGo and execute the real WASI reactor.
 The temporary build leaves any existing plugin.vmcp untouched. Compiler errors,
 traps and mismatches fail the command. Use synthetic data because mismatch
 diagnostics can print arguments and results.
 
 ```sh
-vmcp-tools mock --fixtures mock.json
-vmcp-tools mock --compiler go
-vmcp-tools mock --package plugin.vmcp --fixtures mock.json
+vmcp-tools composite-rest mock --fixtures mock.json
+vmcp-tools composite-rest mock --compiler go
+vmcp-tools composite-rest mock --package plugin.vmcp --fixtures mock.json
 ```
 
 The last command tests the exact upload bytes without a compiler. The generated
-[mock.json](cmd/vmcp-tools/template/mock.json) exercises both branches. Each
+[mock.json](cmd/vmcp-tools/testdata/reactor/mock.json) exercises both branches. Each
 scenario has a name, input, ordered batches and expected final JSON in want.
 Each batch lists the logical name, args and projected reply of each call in
 submission order. Missing, extra or undeclared calls fail. Object key order
@@ -128,9 +184,9 @@ state need separate integration tests.
 
 The canonical contract lives in the vMCP repository under `core/internal/plugincontract`. This repository pins a copy under `internal/contract`. Update both together when changing the ABI. The vMCP CI builds and exercises the generated package against the host. The SDK has no host runtime dependency.
 
-For local changes, build the CLI from the checkout and run
+Only when testing unpublished SDK changes, run
 `go mod edit -replace=github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools`
-in the generated project before `go mod tidy`. Versioned installs need no replacement.
+in the generated project before `go mod tidy`.
 See [release verification](RELEASING.md) for the clean installation test.
 
 ## Standard Go package optimization
@@ -172,9 +228,9 @@ Build and source-based mock always check the selected target. Remove the old
 `--pooled` flag from build scripts. For a reviewed stateless plugin, run
 
 ```sh
-vmcp-tools check
-vmcp-tools build
-vmcp-tools validate plugin.vmcp
+vmcp-tools composite-rest check
+vmcp-tools composite-rest build
+vmcp-tools composite-rest validate plugin.vmcp
 ```
 
 The checked build always reruns the source check. It inspects Go files selected
@@ -204,9 +260,9 @@ PATH or select standard Go explicitly with `--compiler go`. There is no automati
 Go 1.27.4 and Binaryen 134.a. No compiler is needed on the gateway.
 
 ```sh
-vmcp-tools check
-vmcp-tools build
-vmcp-tools validate plugin.vmcp
+vmcp-tools composite-rest check
+vmcp-tools composite-rest build
+vmcp-tools composite-rest validate plugin.vmcp
 ```
 
 The CLI invokes TinyGo's WASI
@@ -223,9 +279,7 @@ the optional TinyGo path in the sibling host's verification script.
 
 ### Reset and reuse in the embedded gateway
 
-New templates export `vmcp_reset() i32` by returning `sdk.Reset()`. Add the
-same wrapper from `cmd/vmcp-tools/template/entry_wasip1.go` when rebuilding
-older projects. Rebuild a new version after updating the entry points.
+Generated exports include `vmcp_reset() i32`, which returns `sdk.Reset()`.
 A zero result allows reuse after successful completion. The SDK revokes the
 request context and clears its exchange buffer. This does not erase the guest
 heap or make arbitrary global state safe. Keep all request state local.

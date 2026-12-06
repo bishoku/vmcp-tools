@@ -16,11 +16,11 @@ func TestMockJSON(t *testing.T) {
 }
 func TestMockCompiler(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	if err := run([]string{"mock"}); err == nil || !strings.Contains(err.Error(), "TinyGo") {
+	if err := fixtureCommand([]string{"mock"}); err == nil || !strings.Contains(err.Error(), "TinyGo") {
 		t.Fatalf("default compiler: %v", err)
 	}
 	for _, c := range []string{"go", "tinygo"} {
-		if err := run([]string{"mock", "--compiler", c, "--package", "p"}); err == nil || !strings.Contains(err.Error(), "cannot select") {
+		if err := fixtureCommand([]string{"mock", "--compiler", c, "--package", "p"}); err == nil || !strings.Contains(err.Error(), "cannot select") {
 			t.Fatal(err)
 		}
 	}
@@ -34,7 +34,7 @@ func TestCompiledMock(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(t.TempDir(), "plugin")
-	if err := initProject(dir); err != nil {
+	if err := os.CopyFS(dir, os.DirFS("testdata/reactor")); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
@@ -48,7 +48,7 @@ func TestCompiledMock(t *testing.T) {
 	write("go.mod", []byte("module example.org/plugin\ngo 1.27.0\nrequire github.com/bishoku/vmcp-tools v0.0.0\nreplace github.com/bishoku/vmcp-tools => "+root+"\n"))
 	must := func(args ...string) {
 		t.Helper()
-		if err := run(args); err != nil {
+		if err := fixtureCommand(args); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -75,7 +75,7 @@ func TestCompiledMock(t *testing.T) {
 	must("mock")
 	write("entry_wasip1.go", append(append([]byte{}, entry...), []byte("\nvar previousCustomer string\n")...))
 	for _, cmd := range []string{"build", "mock"} {
-		if err := run([]string{cmd}); err == nil || !strings.Contains(err.Error(), "rejects package variables") {
+		if err := fixtureCommand([]string{cmd}); err == nil || !strings.Contains(err.Error(), "rejects package variables") {
 			t.Fatalf("%s skipped source check: %v", cmd, err)
 		}
 	}
@@ -99,22 +99,22 @@ func TestCompiledMock(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("stateful.vmcp", raw)
-	if err := run([]string{"mock", "--package", "stateful.vmcp"}); err == nil || !strings.Contains(err.Error(), "scenario 2: reset failed") {
+	if err := fixtureCommand([]string{"mock", "--package", "stateful.vmcp"}); err == nil || !strings.Contains(err.Error(), "scenario 2: reset failed") {
 		t.Fatalf("expected reuse and failed reset, got %v", err)
 	}
 	broken := strings.Replace(string(entry), "return sdk.Reset()", "return 1", 1)
 	write("entry_wasip1.go", []byte(broken))
-	if err := run([]string{"mock"}); err == nil || !strings.Contains(err.Error(), "startup probe: reset failed") {
+	if err := fixtureCommand([]string{"mock"}); err == nil || !strings.Contains(err.Error(), "startup probe: reset failed") {
 		t.Fatalf("expected reset probe failure, got %v", err)
 	}
 	missing := strings.ReplaceAll(string(entry), "vmcp_reset", "nope_reset")
 	write("entry_wasip1.go", []byte(missing))
-	if err := run([]string{"build"}); err == nil || !strings.Contains(err.Error(), "vmcp_reset") {
+	if err := fixtureCommand([]string{"build"}); err == nil || !strings.Contains(err.Error(), "vmcp_reset") {
 		t.Fatalf("missing reset accepted: %v", err)
 	}
 	write("entry_wasip1.go", entry)
 	write("broken.go", []byte("//go:build tinygo\n\npackage main\nvar _ = tinyGoOnlyCompileError\n"))
-	if err := run([]string{"mock"}); err == nil {
+	if err := fixtureCommand([]string{"mock"}); err == nil {
 		t.Fatal("stale package hid TinyGo compile error")
 	}
 	t.Setenv("PATH", t.TempDir())
@@ -131,7 +131,7 @@ func TestCompiledMock(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("wrong-schema.vmcp", bad)
-	if err := run([]string{"mock", "--package", "wrong-schema.vmcp"}); err == nil || !strings.Contains(err.Error(), "violates tool.outputSchema") {
+	if err := fixtureCommand([]string{"mock", "--package", "wrong-schema.vmcp"}); err == nil || !strings.Contains(err.Error(), "violates tool.outputSchema") {
 		t.Fatalf("output contract: %v", err)
 	}
 	for _, tc := range []string{"no tool", "unknown tool", "invalid input", "sibling dependency", "wrong args", "missing", "extra", "wrong result", "undeclared"} {
@@ -169,8 +169,13 @@ func TestCompiledMock(t *testing.T) {
 			t.Fatal(err)
 		}
 		write("bad.json", b)
-		if err := run([]string{"mock", "--package", "plugin.vmcp", "--fixtures", "bad.json"}); err == nil {
+		if err := fixtureCommand([]string{"mock", "--package", "plugin.vmcp", "--fixtures", "bad.json"}); err == nil {
 			t.Errorf("accepted %s", tc)
 		}
 	}
+}
+
+// These tests deliberately corrupt exports. Keep the fixture unchanged.
+func fixtureCommand(args []string) error {
+	return execute(append([]string{"composite-rest"}, args...), func() error { return nil })
 }

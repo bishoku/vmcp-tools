@@ -60,9 +60,8 @@ jobs:
           sha256sum -c SHA256SUMS
           tar -xzf "vmcp-tools_${TAG}_linux_amd64.tar.gz"
           ./vmcp-tools version
-          ./vmcp-tools init example
+          export PATH="$PWD:$PATH"
+          vmcp-tools composite-rest initialize example.org/example
           cd example
           go mod tidy
-          ../vmcp-tools build
-          ../vmcp-tools validate plugin.vmcp
-          ../vmcp-tools mock --package plugin.vmcp
+          bash "$GITHUB_WORKSPACE/scripts/smoke-plugin.sh"
