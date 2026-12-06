@@ -1,0 +1,124 @@
+name: Signed CLI archives
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable release tag
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: cli-assets-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require the published tag and successful main CI for its commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
+          test "$(gh api "repos/$GH_REPO/compare/$sha...main" --jq .merge_base_commit.sha)" = "$sha"
+          test "$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$sha" --jq '.workflow_runs[0].conclusion')" = success
+          gh api "repos/$GH_REPO/contents/go.mod?ref=$sha" --jq .content | base64 -d > "$RUNNER_TEMP/release.mod"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ runner.temp }}/release.mod
+          cache: false
+      - name: Build all targets with public Go checksum verification
+        run: python3 scripts/package-cli.py "$TAG" "${{ steps.source.outputs.sha }}" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-cli
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-cli
+          path: dist
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: v3.1.4
+      - name: Sign one manifest and verify its identity before publication
+        working-directory: dist
+        env:
+          IDENTITY: https://github.com/${{ github.workflow_ref }}
+        run: |
+          sha256sum -c SHA256SUMS
+          for delay in 0 15 45; do
+            sleep "$delay"
+            if cosign sign-blob --yes --bundle "attempt-$delay.json" SHA256SUMS; then
+              mv "attempt-$delay.json" SHA256SUMS.sigstore.json
+              break
+            fi
+          done
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-cli
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sigstore.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  publish:
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-cli
+          path: dist
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: v3.1.4
+      - name: Resume missing uploads and verify the downloaded files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ needs.build.outputs.sha }}
+        run: bash scripts/publish-cli.sh

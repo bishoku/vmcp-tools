@@ -10,26 +10,8 @@ Use Go 1.27.4 or later, TinyGo 0.45.0 and Binaryen 134.a. Put `tinygo`,
 `wasm-opt` and your Go binary directory on PATH. The CLI and SDK share a Go
 module and version. No gateway credentials are needed to build or test.
 
-**Release status** — v1.0.0 is in preparation. The default branch has no
-published module yet. To try the reviewed development branch, run the following
-in a shell, then start the example at `vmcp-tools version`. This temporary
-installer resolves the public commit and keeps Go checksum verification enabled.
-
-```sh
-(
-  set -eu
-  module=github.com/bishoku/vmcp-tools
-  rev=$(git ls-remote "https://$module.git" refs/heads/codex/1-sdk-cli | cut -f1)
-  test -n "$rev"
-  cd "$(mktemp -d)"
-  go mod init example.org/installer
-  version=$(go list -m -f '{{.Version}}' "$module@$rev")
-  go mod edit -require="$module@$version"
-  go install -mod=mod "$module/cmd/vmcp-tools"
-)
-```
-
-After publication, install the release and run the example as follows.
+Install [v1.0.0](https://github.com/bishoku/vmcp-tools/releases/tag/v1.0.0)
+and run the example in a directory where you can create a new project.
 
 ```sh
 go install github.com/bishoku/vmcp-tools/cmd/vmcp-tools@v1.0.0
@@ -61,6 +43,37 @@ tools on a virtual server. The gateway needs an embedded WASM memory budget.
 | Plugin version | Chosen by the plugin author independently of the SDK version |
 
 See the [release notes](release-notes/v1.0.0.md) and [Apache 2.0 license](LICENSE).
+
+## Prebuilt CLI archives
+
+When a release includes binaries, choose `darwin` for macOS or `linux` and
+`arm64` or `amd64` for the CPU. Download the archive, `SHA256SUMS` and
+`SHA256SUMS.sigstore.json` from the same release into an empty directory.
+Wait for all three files. The signed manifest covers every archive.
+
+For example, verify a v1.0.0 Apple Silicon download with Cosign 3. The
+v1.0.0 backfill runs from main. For later automatic releases set
+`ref="refs/tags/$tag"`. Only use the exact expected workflow identity.
+
+```sh
+set -eu
+tag=v1.0.0
+ref=refs/heads/main
+archive="vmcp-tools_${tag}_darwin_arm64.tar.gz"
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/bishoku/vmcp-tools/.github/workflows/release.yml@$ref" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+awk -v file="$archive" '$2 == file {print; found=1} END {exit !found}' SHA256SUMS > selected.sha256
+shasum -a 256 -c selected.sha256
+tar -xzf "$archive"
+./vmcp-tools version
+```
+
+Put the verified executable on PATH. The archive also contains the source
+revision and license. The signature authenticates the release manifest.
+It does not provide Apple notarization or sign plugins. Building plugins
+still needs the compiler toolchain. Go installation remains available
+independently of archive publication.
 
 ## Multiple tools in one WASM module
 
