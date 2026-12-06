@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bytes"
@@ -40,6 +40,7 @@ func coalesceGoData(wasm []byte) []byte {
 	out = appendVector(out, merged)
 	return append(out, wasm[end:]...)
 }
+
 func takeVector(src *[]byte) ([]byte, bool) {
 	n, k := binary.Uvarint(*src)
 	if k <= 0 || k > 5 || n > uint64(len(*src)-k) {
@@ -49,9 +50,11 @@ func takeVector(src *[]byte) ([]byte, bool) {
 	*src = (*src)[k+int(n):]
 	return b, true
 }
+
 func appendVector(dst, b []byte) []byte {
 	return append(binary.AppendUvarint(dst, uint64(len(b))), b...)
 }
+
 func mergeActive(data []byte) []byte {
 	count, k := binary.Uvarint(data)
 	if k <= 0 || k > 5 || count < 2 {

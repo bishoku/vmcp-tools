@@ -1,16 +1,17 @@
-package main
+package app
 
 import (
-	"github.com/bishoku/vmcp-tools/internal/toolschema"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bishoku/vmcp-tools/internal/toolschema"
 )
 
 func TestInit(t *testing.T) {
 	d := filepath.Join(t.TempDir(), "example")
-	if err := run([]string{"composite-rest", "initialize", "example.org/example", d}); err != nil {
+	if err := Run([]string{"composite-rest", "initialize", "example.org/example", d}); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"go.mod", "plugin.json", entry, "main.go", config} {
@@ -22,13 +23,14 @@ func TestInit(t *testing.T) {
 		t.Fatal("overwrote existing directory")
 	}
 }
+
 func TestInvalidPackage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bad.vmcp")
 	for _, data := range []string{`{}`, `{}{}`, `{"unknown":true}`, `{"manifest":{"abi":"c0","name":"x","version":"1","dependencies":["a"]},"wasm":"AAAA"}`} {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := run([]string{"composite-rest", "validate", path}); err == nil {
+		if err := Run([]string{"composite-rest", "validate", path}); err == nil {
 			t.Fatal("accepted", data)
 		}
 	}
@@ -38,7 +40,7 @@ func TestToolLifecycle(t *testing.T) {
 	t.Chdir(t.TempDir())
 	cli := func(args ...string) {
 		t.Helper()
-		if err := run(append([]string{"composite-rest"}, args...)); err != nil {
+		if err := Run(append([]string{"composite-rest"}, args...)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,7 +63,7 @@ func TestToolLifecycle(t *testing.T) {
 	if strings.Contains(string(draft.Tools[0].InputSchema), `"id"`) || strings.Contains(string(draft.Tools[0].OutputSchema), `"name"`) {
 		t.Fatal("commented examples leaked into the manifest")
 	}
-	if run([]string{"composite-rest", "tool", "add", "lookup"}) == nil {
+	if Run([]string{"composite-rest", "tool", "add", "lookup"}) == nil {
 		t.Fatal("duplicate accepted")
 	}
 	src := "package main\nimport \"github.com/bishoku/vmcp-tools/sdk\"\ntype Input struct {\nID string `json:\"id\" description:\"Customer identifier\"`\n// Private input note\nLimit int `json:\"limit,omitempty\"`\n}\ntype Output struct {\nActive bool `description:\"Account status\"`\nCode int // Private output note\n}\n// Internal implementation note.\n// @description Find customer\n// @description Return status.\n// @depends extra\nfunc handle_lookup(c sdk.Context,in Input)(Output,error){var out Output;return out,c.Call(\"customer\",in,&out)}"
@@ -96,7 +98,7 @@ func TestToolLifecycle(t *testing.T) {
 	if e != nil || len(empty.Tools) != 0 {
 		t.Fatal("stale tool", e)
 	}
-	if run([]string{"init", "old"}) == nil {
+	if Run([]string{"init", "old"}) == nil {
 		t.Fatal("unexpected root init")
 	}
 }

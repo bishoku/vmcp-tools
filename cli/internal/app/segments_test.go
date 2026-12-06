@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bytes"
@@ -24,6 +24,7 @@ func TestMergeActive(t *testing.T) {
 		}
 	}
 }
+
 func FuzzCoalesce(f *testing.F) {
 	f.Add([]byte{2, 0, 65, 1, 11, 1, 42, 0, 65, 4, 11, 1, 43})
 	f.Fuzz(func(t *testing.T, b []byte) { coalesceGoData(appendVector([]byte("\x00asm\x01\x00\x00\x00\x0b"), b)) })

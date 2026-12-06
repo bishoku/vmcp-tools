@@ -1,0 +1,90 @@
+package app
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/bishoku/vmcp-tools/cli/internal/management"
+)
+
+func TestPublishPrompts(t *testing.T) {
+	ui := prompts{bufio.NewScanner(strings.NewReader("https://example.org/repo\nteam\ncrm\n")), io.Discard}
+	m, err := uploadMetadata(ui, management.Upload{}, false)
+	if err != nil || m.Team != "crm" || m.Scope != "team" {
+		t.Fatal(m, err)
+	}
+	m.Scope = "tenant"
+	if _, err = uploadMetadata(ui, m, true); err == nil {
+		t.Fatal("tenant accepted a team")
+	}
+	m.Team = ""
+	m.Repository = "https://secret@example.org/repo"
+	if m.Validate() == nil {
+		t.Fatal("credentials accepted")
+	}
+}
+
+func verifyPublish(t *testing.T) {
+	t.Helper()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != "POST" || r.URL.Path != "/api/v1/plugins" || r.Header.Get("Authorization") != "Bearer test-secret" {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		var meta management.Upload
+		if json.Unmarshal([]byte(r.FormValue("metadata")), &meta) != nil || meta.Team != "support" || meta.Scope != "team" || meta.Repository != "https://example.org/repo" {
+			http.Error(w, "metadata", 400)
+			return
+		}
+		f, _, err := r.FormFile("package")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer f.Close()
+		raw, err := io.ReadAll(f)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		local, err := os.ReadFile("plugin.vmcp")
+		if err != nil || !bytes.Equal(raw, local) || !bytes.Contains(raw, []byte("overview")) {
+			t.Error("unexpected uploaded bytes")
+			return
+		}
+		w.WriteHeader(201)
+		fmt.Fprintf(w, `{"id":"id","name":"sample","version":"0.1.0","sha256":"%x"}`, sha256.Sum256(raw))
+	}))
+	defer server.Close()
+	if err := Run([]string{"config", "set-context", "publish", "--server", server.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("plugin.vmcp", []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"composite-rest", "publish", "--context", "publish", "--repository", "https://example.org/repo", "--team", "support", "--yes"}
+	if err := Run(args); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("broken.go", []byte("bad source"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if Run(args) == nil || calls.Load() != 1 {
+		t.Fatal("failed build uploaded a package")
+	}
+	if err := os.Remove("broken.go"); err != nil {
+		t.Fatal(err)
+	}
+}

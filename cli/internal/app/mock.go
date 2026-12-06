@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bytes"
@@ -43,6 +43,7 @@ func sameJSON(a, b json.RawMessage) bool {
 	y, f := decode(b)
 	return e == nil && f == nil && reflect.DeepEqual(x, y)
 }
+
 func (s *scenario) batch(ctx context.Context, calls []contract.Call) ([]json.RawMessage, error) {
 	if len(s.Batches) == 0 || len(calls) == 0 || len(calls) != len(s.Batches[0]) {
 		return nil, errors.New("unexpected batch or call count")
@@ -58,6 +59,7 @@ func (s *scenario) batch(ctx context.Context, calls []contract.Call) ([]json.Raw
 	s.Batches = s.Batches[1:]
 	return replies, nil
 }
+
 func mockFile(file, fixture string) error {
 	p, err := readArtifact(file)
 	if err != nil {
@@ -119,6 +121,7 @@ func mockFile(file, fixture string) error {
 	}
 	return nil
 }
+
 func (s scenario) run(ctx context.Context, m *contract.Reactor, entry contract.Tool) error {
 	tool := toolschema.PluginTool(entry)
 	if s.Name == "" || len(s.Input) == 0 || len(s.Want) == 0 {
