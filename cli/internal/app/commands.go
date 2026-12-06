@@ -34,7 +34,7 @@ func execute(args []string, prepare func() error) error {
 	options := &console.Options{}
 	options.Install(root)
 	composite := newCompositeCommand(prepare)
-	composite.AddCommand(dependencyCommands(options))
+	composite.AddCommand(dependencyCommands(options), publishCommand(options, prepare))
 	serializeProjectWrites(composite)
 	root.AddCommand(composite, &cobra.Command{Use: "version", Short: "Print CLI and plugin ABI versions", Args: cobra.NoArgs, Run: func(c *cobra.Command, _ []string) { fmt.Fprintln(c.OutOrStdout(), root.Name(), root.Version) }})
 	root.SetArgs(args)

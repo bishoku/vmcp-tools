@@ -80,12 +80,11 @@ func serializeProjectWrites(group *cobra.Command) {
 			if _, err := os.Stat(config); os.IsNotExist(err) {
 				return action(cmd, args)
 			}
-			lock, err := os.OpenFile(".vmcp-project.lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			unlock, err := lockProject()
 			if err != nil {
-				return fmt.Errorf("lock project (check for a running command or stale lock): %w", err)
+				return fmt.Errorf("lock project: %w", err)
 			}
-			lock.Close()
-			defer os.Remove(lock.Name())
+			defer unlock()
 			return action(cmd, args)
 		}
 	}

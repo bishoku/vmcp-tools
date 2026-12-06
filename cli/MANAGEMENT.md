@@ -68,7 +68,22 @@ vmcp-tools composite-rest dependency list
 vmcp-tools composite-rest dependency mock customer
 ```
 
-Use names from your own catalog. Bare `dependency add` prompts for selections.
+Use names from your own catalog. Run `vmcp-tools composite-rest dependency add` for a guided selection.
+
+1. Select one or more upstreams. Enter numbers such as `1,3-5` or `all`.
+   Type `/customer` to narrow a list and `/` to reset it. Numbers and `all`
+   refer to the displayed choices.
+2. Select operations separately for each upstream.
+3. Choose the local tools that need these dependencies. A single tool is selected
+   automatically. Run separate batches for tools that need different operations.
+4. Review the proposed logical names. Enter a row number to rename it. The
+   wizard reuses existing mappings and suggests distinct names on collisions.
+5. Enter `y` to save the batch. Cancellation or a failed lookup leaves the
+   project bindings intact.
+
+Pass `--upstream`, `--operation` or `--tool` to preselect values. Supply a
+positional dependency name and all three flags for scripts.
+
 Repeat `--tool` to share an alias. Without an owner flag, discovery lists
 visible enabled read-only GET candidates, including operations that publication
 policy may exclude. Use `--team NAME` or `--tenant` on search, add, diff and sync
@@ -151,3 +166,36 @@ and unconstrained values use json.RawMessage. Review numeric ranges, nulls
 and open objects when writing handlers. Ambiguous Go identifiers fail generation.
 The local checksum tracks SDK-visible schemas only. Gateway publication also
 checks routing, security and provider configuration.
+
+
+## Publish a plugin version
+
+Run from a managed or hand-authored plugin directory with an authenticated
+management context. The v3 upload endpoint requires platform administrator
+access. Check the version in `vmcp.json` (managed) or `plugin.json` (manual).
+
+```sh
+vmcp-tools composite-rest publish --context dev
+```
+
+Enter an HTTPS source repository URL, visibility (`team` or `tenant`) and,
+for team visibility, the team slug. The CLI builds and validates a fresh
+`plugin.vmcp` with TinyGo by default. Use `--compiler go` for standard Go.
+Review the server, plugin version, repository and visibility before confirming.
+The built package stays available locally if you cancel the upload.
+
+For automation, supply metadata and `--yes`. Use `--scope tenant` for tenant
+visibility or `--team NAME` for a team. The receipt includes the version ID
+and the SHA-256 checked against the uploaded bytes.
+
+```sh
+vmcp-tools composite-rest publish --context dev \
+  --repository https://github.com/example/customer-plugin \
+  --team crm --yes -o json
+```
+
+The gateway registers an enabled catalog version with its default resource
+limits. Adjust limits, create the composite upstream and map its dependencies
+in the console. Run mocks separately before publishing. For a new revision,
+increment the plugin version. If the connection fails during upload, check the
+catalog before retrying.

@@ -2,7 +2,7 @@
 
 Go SDK and CLI for [vMCP](https://github.com/bishoku/vmcp) Composite REST plugins.
 Build several tools into one WASM package, test it with mock REST responses and
-upload the checked package to a vMCP v3 gateway through the admin console.
+upload the checked package through the admin console or the development CLI.
 
 The SDK uses root tags such as `v1.0.0`. The CLI uses separate tags such as
 [`cli/v1.1.0`](https://github.com/bishoku/vmcp-tools/releases/tag/cli/v1.1.0).
@@ -13,7 +13,9 @@ stay valid. See [release procedures](RELEASING.md) for workspace testing.
 
 The [management guide](cli/MANAGEMENT.md) covers building the development CLI,
 connecting to a control plane, discovering authorized operations and generating
-typed Go calls and mock entries. Use `composite-rest dependency diff --check`
+typed Go calls and mock entries. Select several operations across providers
+with `composite-rest dependency add`. Build and upload a checked catalog version
+with `composite-rest publish`. Use `composite-rest dependency diff --check`
 to detect drift in CI. These commands are newer than the v1.1.0 installation below.
 
 ## Create a plugin

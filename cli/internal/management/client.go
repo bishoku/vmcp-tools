@@ -65,15 +65,25 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 	if err != nil {
 		return err
 	}
+	return c.send(req, http.StatusOK, out)
+}
+
+func (c *Client) send(req *http.Request, status int, out any) error {
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	res, err := c.http.Do(req)
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
-	if res.StatusCode != 200 {
+	if res.StatusCode != status {
 		var p struct{ Code string }
 		json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&p)
+		if p.Code == "plugin_version_exists" {
+			return errors.New("plugin version already exists (HTTP 409), increment the project version before publishing a new revision")
+		}
+		if req.Method == http.MethodPost && res.StatusCode == http.StatusForbidden {
+			return errors.New("plugin upload denied (HTTP 403), use a platform administrator credential")
+		}
 		return fmt.Errorf("management API HTTP %d (%q)", res.StatusCode, p.Code)
 	}
 	dec := json.NewDecoder(res.Body)

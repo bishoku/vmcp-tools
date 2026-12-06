@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -186,58 +185,18 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		d := catalog{client: client, scope: owner}
+		var picks []pick
+		selectedTools := tools
 		if len(a) == 0 {
-			ts, err := owner.targets(c.Context(), client)
+			picks, selectedTools, err = selectDependencies(c, &d, p, tools, upstream, operation)
 			if err != nil {
 				return err
 			}
-			for _, t := range ts {
-				fmt.Fprintf(c.ErrOrStderr(), "%s  %s\n", t.Upstream, strings.Join(t.Operations, ", "))
-			}
-			reader := bufio.NewScanner(c.InOrStdin())
-			name, tool := "", ""
-			for i, v := range []*string{&upstream, &operation, &name, &tool} {
-				fmt.Fprint(c.ErrOrStderr(), []string{"Upstream > ", "Operation > ", "Dependency name > ", "Tool > "}[i])
-				if !reader.Scan() {
-					return errors.New("incomplete selection")
-				}
-				*v = strings.TrimSpace(reader.Text())
-			}
-			a = []string{name}
-			tools = []string{tool}
+		} else {
+			picks = []pick{{name: a[0], upstream: upstream, operation: operation}}
 		}
-		n := a[0]
-		if !valid.MatchString(n) || upstream == "" || operation == "" || len(tools) == 0 {
-			return errors.New("provide a valid name, --upstream, --operation and --tool")
-		}
-		b, exists := p.Bindings[n]
-		if exists && (b.Upstream != upstream || b.Operation != operation) {
-			return errors.New("remove the existing binding before changing its target")
-		}
-		b.Upstream = upstream
-		b.Operation = operation
-		b.Tools = append(b.Tools, tools...)
-		sort.Strings(b.Tools)
-		b.Tools = slices.Compact(b.Tools)
-		for _, tool := range b.Tools {
-			if !valid.MatchString(tool) {
-				return errors.New("invalid tool")
-			}
-			if _, err = os.Stat(toolFile(tool)); err != nil {
-				return err
-			}
-		}
-		d := catalog{client: client, scope: owner}
-		remote, err := d.resolve(c.Context(), b)
-		if err != nil {
-			return err
-		}
-		if b.Contract != nil && remote.Hash != b.Contract.Hash {
-			return errors.New("contract changed, review dependency diff and sync first")
-		}
-		b.Contract = remote
-		p.Bindings[n] = b
-		return saveProject(p)
+		return addDependencies(c, &d, p, picks, selectedTools)
 	}}
 	add.Flags().StringVar(&upstream, "upstream", "", "REST upstream slug")
 	add.Flags().StringVar(&operation, "operation", "", "original operation name")

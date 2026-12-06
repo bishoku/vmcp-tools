@@ -119,7 +119,7 @@ func handle_overview(c sdk.Context,in Input)(Output,error){
 		if err := command(exec.Command("go", "mod", "tidy")); err != nil {
 			t.Fatal(err)
 		}
-		cr("build")
+		verifyPublish(t)
 		cr("mock", "--package", "plugin.vmcp")
 	}
 	dep("remove", "customer")
