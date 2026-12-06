@@ -42,7 +42,7 @@ func TestTargetGraph(t *testing.T) {
 
 func TestCompilerSelection(t *testing.T) {
 	for _, args := range [][]string{{"build", "--compiler", "unknown"}, {"check", "--compiler", "unknown"}, {"build", "--compiler", "tinygo", "--raw"}} {
-		if err := run(args); err == nil {
+		if err := fixtureCommand(args); err == nil {
 			t.Fatalf("accepted %v", args)
 		}
 	}

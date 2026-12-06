@@ -1,0 +1,102 @@
+package main
+
+import (
+	"github.com/bishoku/vmcp-tools/internal/toolschema"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestInit(t *testing.T) {
+	d := filepath.Join(t.TempDir(), "example")
+	if err := run([]string{"composite-rest", "initialize", "example.org/example", d}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"go.mod", "plugin.json", entry, "main.go", config} {
+		if _, err := os.Stat(filepath.Join(d, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := initialize([]string{"example.org/example", d}); err == nil {
+		t.Fatal("overwrote existing directory")
+	}
+}
+func TestInvalidPackage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad.vmcp")
+	for _, data := range []string{`{}`, `{}{}`, `{"unknown":true}`, `{"manifest":{"abi":"c0","name":"x","version":"1","dependencies":["a"]},"wasm":"AAAA"}`} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := run([]string{"composite-rest", "validate", path}); err == nil {
+			t.Fatal("accepted", data)
+		}
+	}
+}
+
+func TestToolLifecycle(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cli := func(args ...string) {
+		t.Helper()
+		if err := run(append([]string{"composite-rest"}, args...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cli("initialize", "example.org/demo")
+	t.Chdir("demo")
+	cli("tool", "add", "lookup")
+	draft, _, err := generate()
+	if err != nil || len(draft.Tools) != 1 || draft.Tools[0].Description != "" {
+		t.Fatalf("unexpected draft description: %+v %v", draft, err)
+	}
+	stub, err := os.ReadFile(toolFile("lookup"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, example := range []string{"// ID string `json:\"id\" description:\"Unique customer identifier\"`", "// Name string `json:\"name\" description:\"Customer display name\"`"} {
+		if !strings.Contains(string(stub), example) {
+			t.Errorf("missing commented example %q", example)
+		}
+	}
+	if strings.Contains(string(draft.Tools[0].InputSchema), `"id"`) || strings.Contains(string(draft.Tools[0].OutputSchema), `"name"`) {
+		t.Fatal("commented examples leaked into the manifest")
+	}
+	if run([]string{"composite-rest", "tool", "add", "lookup"}) == nil {
+		t.Fatal("duplicate accepted")
+	}
+	src := "package main\nimport \"github.com/bishoku/vmcp-tools/sdk\"\ntype Input struct {\nID string `json:\"id\" description:\"Customer identifier\"`\n// Private input note\nLimit int `json:\"limit,omitempty\"`\n}\ntype Output struct {\nActive bool `description:\"Account status\"`\nCode int // Private output note\n}\n// Internal implementation note.\n// @description Find customer\n// @description Return status.\n// @depends extra\nfunc handle_lookup(c sdk.Context,in Input)(Output,error){var out Output;return out,c.Call(\"customer\",in,&out)}"
+	if e := os.WriteFile(toolFile("lookup"), []byte(src), 0644); e != nil {
+		t.Fatal(e)
+	}
+	cli("generate")
+	m, e := readManifest()
+	if e != nil {
+		t.Fatal(e)
+	}
+	tool, e := m.Select("lookup")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if tool.Description != "Find customer\nReturn status." || strings.Join(tool.Dependencies, ",") != "customer,extra" || !strings.Contains(string(tool.InputSchema), "Customer identifier") {
+		t.Fatalf("unexpected metadata %+v", tool)
+	}
+	if !strings.Contains(string(tool.OutputSchema), "Account status") || strings.Contains(string(tool.InputSchema), "Private input note") || strings.Contains(string(tool.OutputSchema), "Private output note") {
+		t.Fatalf("unexpected field descriptions: input=%s output=%s", tool.InputSchema, tool.OutputSchema)
+	}
+	if toolschema.Compile(tool.InputSchema).Err() != nil {
+		t.Fatal("bad input schema")
+	}
+	cli("tool", "describe", "lookup")
+	cli("tool", "remove", "lookup")
+	b, e := os.ReadFile(toolFile("lookup") + ".removed")
+	if e != nil || string(b) != src {
+		t.Fatal("lost handler")
+	}
+	empty, _, e := generate()
+	if e != nil || len(empty.Tools) != 0 {
+		t.Fatal("stale tool", e)
+	}
+	if run([]string{"init", "old"}) == nil {
+		t.Fatal("unexpected root init")
+	}
+}

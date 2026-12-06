@@ -52,7 +52,7 @@ test "$(cat "$3")" = valid
 
     def publish(self, **changes):
         env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
-                   EXPECTED_SHA="a" * 40, TAG="v1.0.0", GH_REPO="bishoku/vmcp-tools")
+                   EXPECTED_SHA="a" * 40, TAG="cli/v1.0.0", GH_REPO="bishoku/vmcp-tools")
         env.update(changes)
         return subprocess.run(["bash", HERE / "publish-cli.sh"], cwd=self.root, env=env,
                               capture_output=True, text=True)

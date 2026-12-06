@@ -2,10 +2,9 @@ package main
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"errors"
-	"flag"
+
 	"fmt"
 	"github.com/bishoku/vmcp-tools/internal/contract"
 	"github.com/bishoku/vmcp-tools/internal/toolschema"
@@ -18,9 +17,6 @@ import (
 	"runtime/debug"
 	"strings"
 )
-
-//go:embed template/*.go template/plugin.json template/mock.json
-var template embed.FS
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -38,127 +34,10 @@ func moduleVersion() string {
 	return ""
 }
 
-func run(args []string) error {
-	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
-		version := moduleVersion()
-		if version == "" {
-			version = "(development)"
-		}
-		fmt.Printf("vmcp-tools %s (plugin ABI c1)\n", version)
-		return nil
-	}
-	if len(args) == 2 && args[0] == "init" {
-		return initProject(args[1])
-	}
-	if len(args) == 1 && args[0] == "test" {
-		return command(exec.Command("go", "test", "./..."))
-	}
-	if len(args) > 0 && (args[0] == "check" || args[0] == "build" || args[0] == "mock") {
-		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-		compiler := flags.String("compiler", "tinygo", "tinygo or go")
-		var fixture, artifact string
-		if args[0] == "mock" {
-			flags.StringVar(&fixture, "fixtures", "mock.json", "scenario file")
-			flags.StringVar(&artifact, "package", "", "existing package instead of building source")
-		}
-		var raw bool
-		if args[0] == "build" {
-			flags.BoolVar(&raw, "raw", false, "preserve Go linker output")
-		}
-		if err := flags.Parse(args[1:]); err != nil {
-			return err
-		}
-		if flags.NArg() != 0 {
-			return errors.New("unexpected argument")
-		}
-		if *compiler != "go" && *compiler != "tinygo" {
-			return errors.New("compiler must be go or tinygo")
-		}
-		if args[0] == "mock" && artifact != "" {
-			selected := false
-			flags.Visit(func(f *flag.Flag) {
-				if f.Name == "compiler" {
-					selected = true
-				}
-			})
-			if selected {
-				return errors.New("cannot select compiler for an existing package")
-			}
-			return mockFile(artifact, fixture)
-		}
-		if *compiler == "tinygo" {
-			if _, err := exec.LookPath("tinygo"); err != nil {
-				return errors.New("install TinyGo and wasm-opt on PATH or explicitly select --compiler go")
-			}
-		}
-		if args[0] == "check" {
-			if _, err := readManifest(); err != nil {
-				return err
-			}
-			return checkSource(*compiler)
-		}
-		if raw && *compiler != "go" {
-			return errors.New("--raw applies only to the Go linker")
-		}
-		if args[0] == "mock" {
-			dir, err := os.MkdirTemp("", "vmcp-mock-*")
-			if err != nil {
-				return err
-			}
-			defer os.RemoveAll(dir)
-			file := filepath.Join(dir, "plugin.vmcp")
-			if err := build(*compiler, true, file); err != nil {
-				return err
-			}
-			return mockFile(file, fixture)
-		}
-		return build(*compiler, !raw, "plugin.vmcp")
-	}
-	if len(args) == 2 && args[0] == "validate" {
-		p, err := readArtifact(args[1])
-		if err != nil {
-			return err
-		}
-		return validate(p)
-	}
-	return errors.New("usage: vmcp-tools version | init DIR | test | mock [--fixtures FILE] [--package FILE | --compiler tinygo|go] | check [--compiler go|tinygo] | build [--compiler go|tinygo] [--raw] | validate FILE")
-}
 func command(cmd *exec.Cmd) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
-}
-func initProject(dir string) error {
-	if err := os.Mkdir(dir, 0755); err != nil {
-		return err
-	}
-	entries, err := template.ReadDir("template")
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		b, err := template.ReadFile("template/" + e.Name())
-		if err != nil {
-			return err
-		}
-		if err = os.WriteFile(filepath.Join(dir, e.Name()), b, 0644); err != nil {
-			return err
-		}
-	}
-	version := moduleVersion()
-	if version == "" {
-		version = "v0.0.0"
-	}
-	mod := "module example.com/plugin\n\ngo 1.27.4\n\nrequire github.com/bishoku/vmcp-tools " + version + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644); err != nil {
-		return err
-	}
-	fmt.Printf("Created %s with SDK %s.\n", dir, version)
-	if version == "v0.0.0" {
-		fmt.Println("For this development build, first run go mod edit -replace github.com/bishoku/vmcp-tools=/absolute/path/to/vmcp-tools inside the project.")
-	}
-	fmt.Println("In the project directory, run go mod tidy, vmcp-tools test and vmcp-tools mock.")
-	return nil
 }
 func build(compiler string, pack bool, output string) error {
 	var p contract.Package
@@ -254,6 +133,14 @@ func readManifest() (contract.Manifest, error) {
 	}
 	if err := contract.Decode(b, &m); err != nil {
 		return m, err
+	}
+	if m.ABI == "c1" && len(m.Tools) == 0 {
+		return m, errors.New("empty plugin: run vmcp-tools composite-rest tool add")
+	}
+	for _, tool := range m.Tools {
+		if len(tool.Dependencies) == 0 {
+			return m, fmt.Errorf("tool %s needs a dependency: use a literal SDK call or declare @depends on the handler", tool.Name)
+		}
 	}
 	if err := contract.ValidateManifest(contract.Package{Manifest: m}); err != nil {
 		return m, err

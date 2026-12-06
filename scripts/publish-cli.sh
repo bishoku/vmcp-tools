@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$TAG" =~ ^v1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+[[ "$TAG" =~ ^cli/v1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
 [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
 check_tag() {
   test "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" = "$EXPECTED_SHA"
@@ -18,7 +18,7 @@ verify() {
   return 1
 }
 check_tag
-archives=(vmcp-tools_"${TAG}"_{darwin,linux}_{amd64,arm64}.tar.gz)
+archives=(vmcp-tools_"${TAG#cli/}"_{darwin,linux}_{amd64,arm64}.tar.gz)
 (cd dist && sha256sum "${archives[@]}") | cmp - dist/SHA256SUMS
 verify dist
 remote=$(mktemp -d)

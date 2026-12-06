@@ -5,7 +5,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=${1:?provide a release version such as v1.0.0}
 [[ $version =~ ^v1\.[0-9]+\.[0-9]+$ ]] || exit 2
-module=github.com/bishoku/vmcp-tools
+smoke="$PWD/scripts/smoke-plugin.sh"
+cd cli
+module=github.com/bishoku/vmcp-tools/cli
 tmp=$(mktemp -d)
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 proxy="$tmp/proxy/$module/@v"
@@ -27,15 +29,10 @@ export GONOSUMDB="$module" GONOPROXY=none GOPROXY="file://$tmp/proxy,${GOPROXY:-
 export PATH="$GOBIN:$PATH"
 cd "$tmp"
 go install "$module/cmd/vmcp-tools@$version"
-vmcp-tools version | grep -Fx "vmcp-tools $version (plugin ABI c1)"
-vmcp-tools init sample
+vmcp-tools version | grep -Fx "vmcp-tools $version (default SDK v1.0.0, plugin ABI c1)"
+vmcp-tools composite-rest initialize example.org/sample
 cd sample
 go mod tidy
-test "$(go list -m -f '{{.Version}} {{if .Replace}}replaced{{else}}original{{end}}' "$module")" = "$version original"
+test "$(go list -m -f '{{.Version}} {{if .Replace}}replaced{{else}}original{{end}}' github.com/bishoku/vmcp-tools)" = "v1.0.0 original"
 go mod verify
-vmcp-tools test
-vmcp-tools check
-vmcp-tools mock
-vmcp-tools build
-vmcp-tools validate plugin.vmcp
-vmcp-tools mock --package plugin.vmcp
+bash "$smoke"
