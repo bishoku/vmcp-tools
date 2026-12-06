@@ -61,6 +61,18 @@ func TestCompiledMock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Exercise real TinyGo WASI imports through the checked build, including
+	// a wait during the disposable probe and each pooled reset.
+	timed := strings.Replace(string(entry), "import ", "import (\n\"crypto/rand\"\n\"time\"\n)\nimport ", 1)
+	timed = strings.Replace(timed, "return sdk.Reset()", `var nonce [16]byte
+ if _,err:=rand.Read(nonce[:]);err!=nil || nonce==[16]byte{} {return 1}
+ start:=time.Now()
+ if start.Unix()<1700000000{return 2}
+ time.Sleep(2*time.Millisecond)
+ if time.Since(start)<time.Millisecond{return 3}
+ return sdk.Reset()`, 1)
+	write("entry_wasip1.go", []byte(timed))
+	must("mock")
 	write("entry_wasip1.go", append(append([]byte{}, entry...), []byte("\nvar previousCustomer string\n")...))
 	for _, cmd := range []string{"build", "mock"} {
 		if err := run([]string{cmd}); err == nil || !strings.Contains(err.Error(), "rejects package variables") {

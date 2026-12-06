@@ -85,10 +85,10 @@ func mockFile(file, fixture string) error {
 		return err
 	}
 	// Probe a disposable instance before reusing a separate one across tools.
-	newInstance := func() (api.Module, error) {
-		initCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	newInstance := func() (*contract.Reactor, error) {
+		initCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		return r.InstantiateModule(initCtx, code, wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize"))
+		return contract.Instantiate(initCtx, r, code)
 	}
 	probe, err := newInstance()
 	if err != nil {
@@ -119,7 +119,7 @@ func mockFile(file, fixture string) error {
 	}
 	return nil
 }
-func (s scenario) run(ctx context.Context, m api.Module, entry contract.Tool) error {
+func (s scenario) run(ctx context.Context, m *contract.Reactor, entry contract.Tool) error {
 	tool := toolschema.PluginTool(entry)
 	if s.Name == "" || len(s.Input) == 0 || len(s.Want) == 0 {
 		return errors.New("name, input and want required")
@@ -140,7 +140,12 @@ func (s scenario) run(ctx context.Context, m api.Module, entry contract.Tool) er
 	defer cancel()
 	x := contract.Exchange{Input: s.Input, Limit: 16 << 20, Batch: s.batch}
 	ctx = x.Bind(ctx)
-	got, err := x.Execute(ctx, m.ExportedFunction(entry.Entry()))
+	var got json.RawMessage
+	err := m.Run(ctx, func(ctx context.Context, module api.Module) error {
+		var err error
+		got, err = x.Execute(ctx, module.ExportedFunction(entry.Entry()))
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -159,15 +164,11 @@ func (s scenario) run(ctx context.Context, m api.Module, entry contract.Tool) er
 }
 
 // Reset has no request exchange and the same deadline as the gateway.
-func resetInstance(ctx context.Context, m api.Module) error {
+func resetInstance(ctx context.Context, m *contract.Reactor) error {
 	clean, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
-	result, err := m.ExportedFunction("vmcp_reset").Call(clean)
-	if err != nil {
+	if err := m.Reset(clean); err != nil {
 		return fmt.Errorf("reset failed: %w", err)
 	}
-	if result[0] != 0 || m.IsClosed() {
-		return errors.New("reset failed")
-	}
-	return clean.Err()
+	return nil
 }

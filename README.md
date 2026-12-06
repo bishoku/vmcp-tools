@@ -135,6 +135,24 @@ length before clearing it. This reduces guest allocation pressure. Plugin
 globals, retained objects and other runtime state can still survive repeated
 calls on the same reactor. The SDK makes no isolation guarantee for live reuse.
 
+## Clocks, randomness and waits
+
+Mock and the matching v3 gateway use the same WASI host configuration.
+`random_get` reads secure bytes from the host. Use `crypto/rand` when a
+value must be unpredictable. Wall time follows the host clock. Monotonic
+time measures elapsed intervals. Relative sleeps count against the active
+deadline and wake on cancellation. Keep reset short, including any waits.
+
+Initialization allows up to three seconds and reset allows 100 ms. Mock
+allows five seconds per scenario. Gateway invocation limits depend on the
+uploaded version. Mock still compares results exactly. For repeatable
+fixtures, supply business dates or IDs as inputs or mock provider replies.
+Never depend on a fixed clock or a repeated random sequence across instances.
+
+Existing checked c1 packages need no ABI change. Retest time-sensitive code
+after updating the CLI and gateway, including timeout paths. No environment,
+mounted filesystem or direct network access is added.
+
 ## Required stateless source check
 
 Build and source-based mock always check the selected target. Remove the old
