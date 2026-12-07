@@ -72,7 +72,7 @@ func serializeProjectWrites(group *cobra.Command) {
 			continue
 		}
 		switch c.Name() {
-		case "initialize", "validate", "search", "diff":
+		case "initialize", "validate", "search", "inspect", "diff":
 			continue
 		}
 		if c.RunE == nil {

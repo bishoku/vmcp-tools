@@ -9,6 +9,10 @@ Run from the directory containing `vmcp.json`. Inspect local changes first.
 Preserve existing scenarios and the project's SDK version. Use the
 [composition skill](../vmcp-compose/SKILL.md) when operations or mappings need changes.
 
+Review the [SDK guide](../vmcp-sdk/SKILL.md) for native test doubles.
+Use `vmcp-tools composite-rest dependency inspect ALIAS` for focused offline
+checks. Use explicit `-o json` for machine comparisons and full constraints.
+
 ## Check the actual contract
 
 - Format the Go files you edited. Run `go mod tidy` in a fresh project or

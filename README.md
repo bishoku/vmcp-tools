@@ -5,7 +5,7 @@ Build several tools into one WASM package, test it with mock REST responses and
 upload the checked package through the admin console or the CLI.
 
 The SDK uses root tags such as `v1.0.0`. The CLI uses separate tags such as
-[`cli/v1.3.0`](https://github.com/bishoku/vmcp-tools/releases/tag/cli/v1.3.0).
+[`cli/v1.4.0`](https://github.com/bishoku/vmcp-tools/releases/tag/cli/v1.4.0).
 Use the bare version in Go commands. Existing SDK imports and project pins
 stay valid. See [release procedures](RELEASING.md) for workspace testing.
 
@@ -24,7 +24,7 @@ Install the CLI with Go 1.27.4 or later. Put the Go binary directory on PATH.
 The CLI defaults to TinyGo with wasm-opt. Pass `--compiler go` for standard Go.
 
 ```sh
-go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.3.0
+go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.4.0
 vmcp-tools composite-rest initialize example.org/customers
 cd customers
 go mod tidy
@@ -82,17 +82,19 @@ For a project that already has `vmcp.json`, run these commands from its root.
 ```sh
 vmcp-tools composite-rest agents init --dry-run
 vmcp-tools composite-rest agents init
+vmcp-tools composite-rest agents init --update --dry-run
+vmcp-tools composite-rest agents init --update
 vmcp-tools composite-rest agents show AGENT.md
 ```
 
-Init adds missing files and preserves existing ones. When a file differs,
+Plain init adds missing files. Use `--update` to also refresh unchanged CLI v1.3.0 templates. Both modes preserve custom instructions. When a file differs,
 use `agents show PATH` to review the bundled instructions and merge relevant
 parts yourself. Keep links from existing agent entry files to `AGENT.md`.
 
 [AGENT.md](cli/internal/app/scaffold/AGENT.md) is the shared starting point.
 Codex and Antigravity can follow `AGENTS.md`, Claude Code imports the guide
 from `CLAUDE.md`, and GitHub Copilot gets a repository instruction under
-`.github/`. Both skills live in `.agents/skills/`. Agents can read the linked
+`.github/`. The compose, [Go SDK](cli/internal/app/scaffold/.agents/skills/vmcp-sdk/SKILL.md) and verification skills live in `.agents/skills/`. Agents can read the linked
 files directly even when automatic skill loading is unavailable.
 
 Try a request like this after configuring a management context.
@@ -105,6 +107,21 @@ Try a request like this after configuring a management context.
 The [worked example](cli/internal/app/scaffold/.agents/skills/vmcp-compose/references/repository-overview.md)
 uses synthetic operations. The CLI tests compile its handler and exercise its
 mock against a WASM package. Actual projects use their own catalog contracts.
+
+### Inspect contracts with less context
+
+Upstream details now default to compact text, including when piped. **Update
+scripts that parse the previous default to pass `-o json`**. Explicit JSON and
+YAML retain their existing shapes.
+
+```sh
+vmcp-tools composite-rest dependency search --upstream bitbucket,sonar,jira --signatures
+vmcp-tools composite-rest dependency inspect bitbucket getRepository --depth 1
+vmcp-tools composite-rest dependency inspect repository --output-path owner
+```
+
+The last command uses a pinned local alias offline. See [catalog discovery](cli/MANAGEMENT.md#inspect-authorized-resources)
+for field selection, limits and measured token counts.
 
 ### Generated files
 
@@ -149,7 +166,7 @@ bindings separately in the gateway. Local generation and builds use saved contra
 | Compiler | TinyGo by default, standard Go with `--compiler go` |
 | Plugin version | Chosen by the plugin author independently of the SDK version |
 
-See the [release notes](cli/release-notes/v1.3.0.md) and [Apache 2.0 license](LICENSE).
+See the [release notes](cli/release-notes/v1.4.0.md) and [Apache 2.0 license](LICENSE).
 
 ## Prebuilt CLI archives
 
@@ -162,7 +179,7 @@ Verify the Apple Silicon download with Cosign 3. For a manual backfill from main
 
 ```sh
 set -eu
-tag=v1.3.0
+tag=v1.4.0
 ref=refs/tags/cli/$tag
 archive="vmcp-tools_${tag}_darwin_arm64.tar.gz"
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \

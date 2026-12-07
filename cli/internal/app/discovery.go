@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -155,6 +156,10 @@ func (d discovery) print(c *cobra.Command, client *management.Client, query stri
 	if err != nil {
 		return err
 	}
+	filters, _ := c.Flags().GetStringSlice("upstream")
+	if len(filters) > 0 {
+		items = slices.DeleteFunc(items, func(x explanation) bool { return !slices.Contains(filters, x.Upstream) })
+	}
 	rows := [][]string{{"UPSTREAM", "OPERATION", "ELIGIBLE", "REASON"}}
 	for _, item := range items {
 		status := "No"
@@ -163,7 +168,7 @@ func (d discovery) print(c *cobra.Command, client *management.Client, query stri
 		}
 		rows = append(rows, []string{item.Upstream, item.Operation, status, item.Reason})
 	}
-	if f, _ := c.Flags().GetString("output"); f == "" && len(items) == 0 {
+	if console.Compact(c) && len(items) == 0 {
 		_, err = fmt.Fprintln(c.OutOrStdout(), "No matching visible REST operations. Check the search term, context and upstream read permissions.")
 		return err
 	}

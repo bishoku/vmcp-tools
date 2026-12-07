@@ -104,3 +104,34 @@ func TestEmptySelectionExplainsReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBatchSignatures(t *testing.T) {
+	var catalogs atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/composite-options":
+			fmt.Fprint(w, `{"targets":[{"upstream":"a","operations":["one","two"]},{"upstream":"b","operations":["one"]},{"upstream":"excluded","operations":["one"]}]}`)
+		case "/api/v1/upstreams/a/tools", "/api/v1/upstreams/b/tools":
+			catalogs.Add(1)
+			fmt.Fprint(w, `{"items":[{"name":"one","inputSchema":{},"outputSchema":{"properties":{"result":{"type":"string"}}}},{"name":"two","inputSchema":{},"outputSchema":{"properties":{"result":{"properties":{"result":{"type":"integer"}}}}}}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("VMCP_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	t.Setenv("VMCP_MANAGEMENT_TOKEN", "fixture")
+	if err := Run([]string{"config", "set-context", "test", "--server", srv.URL}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	c := dependencyCommands(&console.Options{})
+	c.SetOut(&out)
+	c.SetArgs([]string{"search", "--tenant", "--upstream", "a,b", "--signatures"})
+	if err := c.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if catalogs.Load() != 2 || !strings.Contains(out.String(), "a.two(any) -> {result?: integer}") || !strings.Contains(out.String(), "b.one(any) -> string") {
+		t.Fatal(catalogs.Load(), out.String())
+	}
+}

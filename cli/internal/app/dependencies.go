@@ -123,7 +123,10 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 		c.Flags().BoolVar(&owner.tenant, "tenant", false, "check gateway targets for tenant ownership")
 		group.AddCommand(c)
 	}
-	var explain bool
+	scoped(inspectDependency(o, &owner))
+	var explain, signatures bool
+	var filters []string
+	var limit *int
 	search := &cobra.Command{Use: "search [QUERY]", Short: "Find visible GET candidates (use --team or --tenant for gateway eligibility)", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		client, err := o.Client()
 		if err != nil {
@@ -134,6 +137,9 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 			return err
 		}
 		query := strings.Join(a, " ")
+		if len(filters) > 0 {
+			d.targets = slices.DeleteFunc(d.targets, func(t management.Target) bool { return !slices.Contains(filters, t.Upstream) })
+		}
 		if explain {
 			return d.print(c, client, query)
 		}
@@ -153,12 +159,20 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 				out = append(out, t)
 			}
 		}
-		if f, _ := c.Flags().GetString("output"); len(out) == 0 && f == "" {
+		if len(out) == 0 && console.Compact(c) {
 			fmt.Fprintln(c.ErrOrStderr(), "No matching candidates. Repeat this search with --explain to see exclusions.")
+		}
+		if signatures {
+			return dependencySignatures(c, client, out, *limit, owner.scoped())
 		}
 		return console.Print(c, out, rows...)
 	}}
 	search.Flags().BoolVar(&explain, "explain", false, "show visible REST operations and explain exclusions (use --team or --tenant for gateway eligibility)")
+	search.Annotations = map[string]string{"compact": "true"}
+	search.Flags().StringSliceVar(&filters, "upstream", nil, "restrict to comma-separated upstream slugs")
+	search.Flags().BoolVar(&signatures, "signatures", false, "show projected SDK signatures")
+	limit = console.Budget(search)
+	search.MarkFlagsMutuallyExclusive("signatures", "explain")
 	scoped(search)
 	var upstream, operation string
 	var tools []string
@@ -188,7 +202,7 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 	add.Flags().StringVar(&operation, "operation", "", "original operation name")
 	add.Flags().StringSliceVar(&tools, "tool", nil, "local tool name (repeatable)")
 	scoped(add)
-	group.AddCommand(&cobra.Command{Use: "list", Short: "Show local bindings", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+	group.AddCommand(&cobra.Command{Use: "list", Annotations: map[string]string{"compact": "true"}, Short: "Show local bindings", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		p, err := loadProject()
 		if err != nil {
 			return err

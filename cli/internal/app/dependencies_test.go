@@ -58,6 +58,11 @@ func TestManagementProject(t *testing.T) {
 	}
 	must("config", "set-context", "dev", "--server", server.URL)
 	must("auth", "status")
+	t.Run("SDKGuide", exerciseSDKGuide)
+	must("upstream", "operations", "crm", "--signatures")
+	must("upstream", "operation", "crm", "lookup", "--output-path", "result.name")
+	must("upstream", "operation", "crm", "lookup", "-o", "json")
+	must("upstream", "get", "crm", "-o", "yaml")
 	must("upstream", "list", "-o", "yaml")
 	must("upstream", "operation", "crm", "lookup")
 	cr := func(a ...string) { t.Helper(); must(append([]string{"composite-rest"}, a...)...) }
@@ -66,6 +71,11 @@ func TestManagementProject(t *testing.T) {
 	cr("tool", "add", "overview")
 	dep := func(a ...string) { t.Helper(); cr(append([]string{"dependency"}, a...)...) }
 	dep("search")
+	dep("search", "--upstream", "crm,other", "--signatures")
+	dep("inspect", "crm", "lookup", "--team", "support", "--output-path", "name")
+	if Run([]string{"composite-rest", "dependency", "inspect", "crm", "lookup", "--output-path", "result.name"}) == nil {
+		t.Fatal("SDK output retained wrapper")
+	}
 	dep("add", "customer", "--upstream", "crm", "--operation", "lookup", "--tool", "overview", "--team", "support")
 	dep("list")
 	dep("mock", "customer")
@@ -92,6 +102,8 @@ func TestManagementProject(t *testing.T) {
 	dep("sync")
 	dep("diff", "--check")
 	server.Close()
+	dep("inspect", "customer", "--find-field", "age")
+	dep("inspect", "customer", "-o", "json")
 	if !strings.Contains(strings.Join(strings.Fields(read(helpersFile)), " "), "Age *int64") {
 		t.Fatal(read(helpersFile))
 	}
