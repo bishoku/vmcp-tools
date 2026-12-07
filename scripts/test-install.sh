@@ -32,6 +32,10 @@ go install "$module/cmd/vmcp-tools@$version"
 vmcp-tools version | grep -Fx "vmcp-tools $version (default SDK v1.0.0, plugin ABI c1)"
 vmcp-tools composite-rest initialize example.org/sample
 cd sample
+test -s .github/copilot-instructions.md
+test -s .agents/skills/vmcp-compose/SKILL.md
+test -s .agents/skills/vmcp-verify/SKILL.md
+vmcp-tools composite-rest agents show AGENT.md | cmp - AGENT.md
 go mod tidy
 test "$(go list -m -f '{{.Version}} {{if .Replace}}replaced{{else}}original{{end}}' github.com/bishoku/vmcp-tools)" = "v1.0.0 original"
 go mod verify

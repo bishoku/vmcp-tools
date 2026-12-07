@@ -1,0 +1,82 @@
+---
+name: vmcp-verify
+description: Test, debug, package or explicitly publish a vMCP Composite REST plugin. Use after editing handlers or dependencies, when reviewing schema drift, writing mock.json, or diagnosing TinyGo and gateway compatibility.
+---
+
+# Verify and deliver a Composite REST plugin
+
+Run from the directory containing `vmcp.json`. Inspect local changes first.
+Preserve existing scenarios and the project's SDK version. Use the
+[composition skill](../vmcp-compose/SKILL.md) when operations or mappings need changes.
+
+## Check the actual contract
+
+- Format the Go files you edited. Run `go mod tidy` in a fresh project or
+  after dependency edits. Review module changes.
+- Run `vmcp-tools composite-rest generate` and inspect
+  `vmcp-tools composite-rest tool describe TOOL` for each changed tool.
+  Compare JSON names, required fields, types, descriptions and every logical
+  dependency with the request. Review the diff for changes to unrelated tools.
+- For requested live verification, use
+  `vmcp-tools composite-rest dependency diff --check` with the intended context
+  and owner flags. Inspect drift before using `dependency sync ALIAS`, which
+  replaces the pin and regenerates helpers. Recheck code and tests after sync.
+  A local checksum covers visible schemas. Gateway policy can change independently.
+
+## Exercise behavior
+
+Write native Go tests for transformations, errors and conditional paths.
+Inject an `sdk.Context{Batch: ...}` callback accepting `[]sdk.Request` and
+returning `([]json.RawMessage, error)` to check arguments, simulate failures
+and verify skipped calls. Include meaningful zeroes, missing data, bounds and
+repeated calls with different inputs where relevant.
+
+Use `vmcp-tools composite-rest dependency mock ALIAS` for a draft batch entry.
+Replace placeholders with synthetic values that satisfy the actual contract.
+Each `mock.json` scenario has `tool`, `name`, `input`, `batches` and `want`.
+Separate sequential calls into successive batches. Put parallel calls in
+one batch in submission order. Use logical aliases and projected replies.
+Set `want` to the handler's JSON value before the gateway adds its MCP wrapper.
+See the [worked fixture](../vmcp-compose/references/repository-overview.md).
+
+## Build and test the artifact
+
+The default build needs Go, TinyGo and wasm-opt on PATH. Once modules and
+toolchains are available, these checks can run offline. Stop on failure and
+fix the cause before using the artifact. An older package may still exist.
+
+```sh
+vmcp-tools composite-rest test
+vmcp-tools composite-rest check
+vmcp-tools composite-rest build
+vmcp-tools composite-rest validate plugin.vmcp
+vmcp-tools composite-rest mock --package plugin.vmcp
+```
+
+If TinyGo fails, report the failing dependency or toolchain. The explicit
+`--compiler go` alternative has different compatibility and size characteristics.
+Identify which compiler actually passed. Distinguish native tests, packaged
+mock execution and any live gateway verification in the handoff.
+
+## Publish only when requested
+
+Confirm the intended context, HTTPS repository URL, visibility, team if applicable,
+and plugin version. Reuse explicit user choices. Resolve missing release details
+before uploading. Managed versions live in `vmcp.json`. Use a fresh version
+when replacing a published package. Keep credentials in the management context.
+
+```sh
+vmcp-tools composite-rest publish --context dev --repository https://example.org/team/plugin --team crm
+```
+
+Replace the example values. Use `--scope tenant` only for intended tenant-wide
+visibility. For authorized noninteractive uploads with all details supplied,
+append `--yes`. Publish rebuilds the package. Use the same compiler and inputs
+as the tested build and compare the returned SHA-256 with the tested bytes
+if exact identity matters. On an uncertain upload, inspect the catalog before retrying.
+
+Report the version ID and digest if uploaded. Include a mapping from each tool
+and logical dependency to its intended upstream and original operation. The
+operator still selects the catalog version, binds dependencies, enables the
+composite upstream and exposes tools through a virtual server. State which
+steps and tests remain, including any missing permissions or unresolved inputs.

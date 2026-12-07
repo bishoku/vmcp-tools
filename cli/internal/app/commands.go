@@ -59,7 +59,7 @@ func newCompositeCommand(prepare func() error) *cobra.Command {
 			}
 			return validate(p)
 		}},
-		newToolCommand(), newCheckCommand(prepare), newBuildCommand(prepare), newMockCommand(prepare))
+		agentCommands(), newToolCommand(), newCheckCommand(prepare), newBuildCommand(prepare), newMockCommand(prepare))
 	return group
 }
 

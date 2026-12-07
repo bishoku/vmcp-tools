@@ -1,7 +1,7 @@
 # Discover upstreams and build with REST contracts
 
-Install CLI v1.2.0 with
-`go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.2.0`. From the repository root, build locally with
+Install CLI v1.3.0 with
+`go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.3.0`. From the repository root, build locally with
 `(cd cli && GOWORK=off go install ./cmd/vmcp-tools)`. Put the Go bin directory
 on PATH. Management queries work without Go or TinyGo once installed.
 
@@ -134,7 +134,7 @@ vmcp-tools composite-rest mock --package plugin.vmcp
 
 ## Diagnose missing operations
 
-With the development CLI, repeat the search with `--explain` to include excluded
+Repeat the search with `--explain` to include excluded
 REST operations. The query matches upstream slugs and original operation names.
 
 ```sh
