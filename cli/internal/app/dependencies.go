@@ -21,41 +21,6 @@ type scope struct {
 	tenant bool
 }
 
-func (s scope) targets(ctx context.Context, client *management.Client) ([]management.Target, error) {
-	if s.team != "" && s.tenant {
-		return nil, errors.New("choose one owner scope")
-	}
-	if s.team != "" || s.tenant {
-		return client.Targets(ctx, s.team)
-	}
-	// Discovery without publication rights uses visible REST definitions only.
-	all, err := client.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := []management.Target{}
-	for _, u := range all {
-		if u.Kind != "rest" || !u.Enabled {
-			continue
-		}
-		if u.Rest == nil {
-			continue
-		}
-		t := management.Target{Upstream: u.Slug}
-		for _, op := range u.Rest.Operations {
-			if candidate(op) {
-				t.Operations = append(t.Operations, op.Name)
-			}
-		}
-		if len(t.Operations) > 0 {
-			out = append(out, t)
-		}
-	}
-	return out, nil
-}
-
-func candidate(op management.Operation) bool { return op.Enabled && op.Method == "GET" && op.ReadOnly }
-
 type catalog struct {
 	client    *management.Client
 	scope     scope
@@ -65,13 +30,13 @@ type catalog struct {
 }
 
 func (d *catalog) resolve(ctx context.Context, b binding) (*dependency.Contract, error) {
-	if d.scope.team != "" || d.scope.tenant {
+	if d.scope.scoped() {
 		if d.targets == nil {
-			ts, err := d.scope.targets(ctx, d.client)
+			ts, err := d.scope.discover(ctx, d.client)
 			if err != nil {
 				return nil, err
 			}
-			d.targets = ts
+			d.targets = ts.targets
 		}
 		if !slices.ContainsFunc(d.targets, func(t management.Target) bool {
 			return t.Upstream == b.Upstream && slices.Contains(t.Operations, b.Operation)
@@ -91,8 +56,20 @@ func (d *catalog) resolve(ctx context.Context, b binding) (*dependency.Contract,
 			}
 			d.providers[b.Upstream] = u
 		}
-		if !u.Enabled || u.Kind != "rest" || u.Rest == nil || !slices.ContainsFunc(u.Rest.Operations, func(p management.Operation) bool { return p.Name == b.Operation && candidate(p) }) {
-			return nil, errors.New("expected a visible enabled read-only GET operation")
+		switch {
+		case u.Kind != "rest":
+			return nil, errors.New("expected a REST upstream")
+		case !u.Enabled:
+			return nil, errors.New("upstream disabled")
+		case u.Rest == nil:
+			return nil, errors.New("REST definition unavailable")
+		}
+		i := slices.IndexFunc(u.Rest.Operations, func(op management.Operation) bool { return op.Name == b.Operation })
+		if i < 0 {
+			return nil, errors.New("operation missing from REST definition")
+		}
+		if why := exclusion(u.Rest.Operations[i]); why != "" {
+			return nil, errors.New(why)
 		}
 	}
 	if d.tools == nil {
@@ -146,21 +123,26 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 		c.Flags().BoolVar(&owner.tenant, "tenant", false, "check gateway targets for tenant ownership")
 		group.AddCommand(c)
 	}
+	var explain bool
 	search := &cobra.Command{Use: "search [QUERY]", Short: "Find visible GET candidates (use --team or --tenant for gateway eligibility)", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		client, err := o.Client()
 		if err != nil {
 			return err
 		}
-		ts, err := owner.targets(c.Context(), client)
+		d, err := owner.discover(c.Context(), client)
 		if err != nil {
 			return err
 		}
+		query := strings.Join(a, " ")
+		if explain {
+			return d.print(c, client, query)
+		}
 		rows := [][]string{{"UPSTREAM", "OPERATION"}}
 		out := []management.Target{}
-		for _, t := range ts {
+		for _, t := range d.targets {
 			var ops []string
 			for _, n := range t.Operations {
-				if len(a) > 0 && !strings.Contains(strings.ToLower(t.Upstream+" "+n), strings.ToLower(a[0])) {
+				if !matchesTarget(t.Upstream, n, query) {
 					continue
 				}
 				ops = append(ops, n)
@@ -171,8 +153,12 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 				out = append(out, t)
 			}
 		}
+		if f, _ := c.Flags().GetString("output"); len(out) == 0 && f == "" {
+			fmt.Fprintln(c.ErrOrStderr(), "No matching candidates. Repeat this search with --explain to see exclusions.")
+		}
 		return console.Print(c, out, rows...)
 	}}
+	search.Flags().BoolVar(&explain, "explain", false, "show visible REST operations and explain exclusions (use --team or --tenant for gateway eligibility)")
 	scoped(search)
 	var upstream, operation string
 	var tools []string

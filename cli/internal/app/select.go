@@ -161,9 +161,13 @@ func suggest(x pick, p project, chosen []pick) string {
 
 func selectDependencies(c *cobra.Command, d *catalog, p project, tools []string, upstream, operation string) ([]pick, []string, error) {
 	ui := promptFor(c)
-	targets, err := d.scope.targets(c.Context(), d.client)
+	found, err := d.scope.discover(c.Context(), d.client)
 	if err != nil {
 		return nil, nil, err
+	}
+	targets := found.targets
+	if len(targets) == 0 {
+		return nil, nil, found.unavailable(c, d.client, upstream, operation)
 	}
 	d.targets = targets
 	var providers []string
@@ -177,7 +181,7 @@ func selectDependencies(c *cobra.Command, d *catalog, p project, tools []string,
 			return nil, nil, err
 		}
 	} else if ids[0] < 0 {
-		return nil, nil, errors.New("upstream unavailable")
+		return nil, nil, found.unavailable(c, d.client, upstream, operation)
 	}
 	var picks []pick
 	for _, i := range ids {
@@ -189,7 +193,7 @@ func selectDependencies(c *cobra.Command, d *catalog, p project, tools []string,
 				return nil, nil, err
 			}
 		} else if ops[0] < 0 {
-			return nil, nil, errors.New("operation unavailable")
+			return nil, nil, found.unavailable(c, d.client, t.Upstream, operation)
 		}
 		for _, j := range ops {
 			x := pick{upstream: t.Upstream, operation: t.Operations[j]}
