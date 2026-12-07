@@ -71,6 +71,42 @@ Run project commands at the project root. Use `--help` at any level or
 `vmcp-tools composite-rest tool remove lookup`. Restore the archived
 `.go.removed` file by dropping the final suffix and regenerating.
 
+### Coding agents in plugin projects
+
+With the development CLI, `composite-rest initialize` includes repository-local
+instructions. To try this before release, run `go install ./cmd/vmcp-tools`
+from the CLI module in this checkout. Open the plugin directory as the agent
+workspace and commit the guides alongside the project.
+
+For a project that already has `vmcp.json`, run these commands from its root.
+
+```sh
+vmcp-tools composite-rest agents init --dry-run
+vmcp-tools composite-rest agents init
+vmcp-tools composite-rest agents show AGENT.md
+```
+
+Init adds missing files and preserves existing ones. When a file differs,
+use `agents show PATH` to review the bundled instructions and merge relevant
+parts yourself. Keep links from existing agent entry files to `AGENT.md`.
+
+[AGENT.md](cli/internal/app/scaffold/AGENT.md) is the shared starting point.
+Codex and Antigravity can follow `AGENTS.md`, Claude Code imports the guide
+from `CLAUDE.md`, and GitHub Copilot gets a repository instruction under
+`.github/`. Both skills live in `.agents/skills/`. Agents can read the linked
+files directly even when automatic skill loading is unavailable.
+
+Try a request like this after configuring a management context.
+
+> Build a repository overview tool using Bitbucket, Sonar and Jira. Accept a
+> repository slug and return repository, qualityGate and openIssues. Inspect
+> the available operations first. Ask me about unresolved project mappings
+> or failure behavior. Implement and test the tool locally.
+
+The [worked example](cli/internal/app/scaffold/.agents/skills/vmcp-compose/references/repository-overview.md)
+uses synthetic operations. The CLI tests compile its handler and exercise its
+mock against a WASM package. Actual projects use their own catalog contracts.
+
 ### Generated files
 
 For existing hand-written c1 projects without vmcp.json, test, check, build and mock keep the existing manifest and exports. Generation and tool editing require a managed project.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,7 +89,10 @@ func initialize(a []string) error {
 			return e
 		}
 	}
-	fmt.Printf("Created %s. Inside it run go mod tidy and vmcp-tools composite-rest tool add.\n", dir)
+	if err := installGuides(dir, false, io.Discard); err != nil {
+		return fmt.Errorf("install agent guides (retry with composite-rest agents init): %w", err)
+	}
+	fmt.Printf("Created %s. Open AGENT.md for coding agent guidance. Inside the project run go mod tidy and vmcp-tools composite-rest tool add.\n", dir)
 	return nil
 }
 

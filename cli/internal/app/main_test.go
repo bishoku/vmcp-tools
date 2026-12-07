@@ -14,7 +14,7 @@ func TestInit(t *testing.T) {
 	if err := Run([]string{"composite-rest", "initialize", "example.org/example", d}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"go.mod", "plugin.json", entry, "main.go", config} {
+	for _, name := range []string{"go.mod", "plugin.json", entry, "main.go", config, "AGENT.md", "AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md", ".agents/skills/vmcp-compose/SKILL.md", ".agents/skills/vmcp-verify/SKILL.md", exampleGuide} {
 		if _, err := os.Stat(filepath.Join(d, name)); err != nil {
 			t.Fatal(err)
 		}

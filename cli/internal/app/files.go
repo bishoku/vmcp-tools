@@ -64,6 +64,9 @@ func commitFiles(files []projectFile) error {
 // Hold one project lock across read, remote resolution, regeneration and rollback.
 func serializeProjectWrites(group *cobra.Command) {
 	for _, c := range group.Commands() {
+		if c.Name() == "agents" {
+			continue
+		}
 		if c.HasSubCommands() {
 			serializeProjectWrites(c)
 			continue
