@@ -1,7 +1,7 @@
 # Discover upstreams and build with REST contracts
 
-Install CLI v1.3.0 with
-`go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.3.0`. From the repository root, build locally with
+Install CLI v1.4.0 with
+`go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.4.0`. From the repository root, build locally with
 `(cd cli && GOWORK=off go install ./cmd/vmcp-tools)`. Put the Go bin directory
 on PATH. Management queries work without Go or TinyGo once installed.
 
