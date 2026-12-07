@@ -132,6 +132,29 @@ vmcp-tools composite-rest build
 vmcp-tools composite-rest mock --package plugin.vmcp
 ```
 
+## Diagnose missing operations
+
+With the development CLI, repeat the search with `--explain` to include excluded
+REST operations. The query matches upstream slugs and original operation names.
+
+```sh
+vmcp-tools composite-rest dependency search bitbucket --explain
+vmcp-tools composite-rest dependency search bitbucket --team crm --explain -o json
+```
+
+Without an owner, **Eligible** means the upstream and operation are enabled,
+the method is GET and the REST operation is marked read-only. Check that the
+operation actually has read-only semantics before enabling this setting.
+Schema generation happens after selection.
+
+With `--team` or `--tenant`, **Eligible** follows the gateway target list.
+Diagnostics also read visible upstream definitions to identify local exclusions.
+When the gateway omits a candidate without a specific reason, check catalog
+permissions and invocation requirements. A management token with `read` scope
+needs explicit role assignments. Check `upstreams.read` for visibility and
+`upstreams.catalog.read` for schemas. If no upstream is visible, verify the
+active context and identity with `config current-context` and `auth status`.
+
 ## Review and refresh
 
 Commit `vmcp.json` and the generated Go files alongside the handler. Each
