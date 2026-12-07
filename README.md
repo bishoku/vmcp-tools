@@ -5,7 +5,7 @@ Build several tools into one WASM package, test it with mock REST responses and
 upload the checked package through the admin console or the CLI.
 
 The SDK uses root tags such as `v1.0.0`. The CLI uses separate tags such as
-[`cli/v1.2.0`](https://github.com/bishoku/vmcp-tools/releases/tag/cli/v1.2.0).
+[`cli/v1.3.0`](https://github.com/bishoku/vmcp-tools/releases/tag/cli/v1.3.0).
 Use the bare version in Go commands. Existing SDK imports and project pins
 stay valid. See [release procedures](RELEASING.md) for workspace testing.
 
@@ -24,7 +24,7 @@ Install the CLI with Go 1.27.4 or later. Put the Go binary directory on PATH.
 The CLI defaults to TinyGo with wasm-opt. Pass `--compiler go` for standard Go.
 
 ```sh
-go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.2.0
+go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.3.0
 vmcp-tools composite-rest initialize example.org/customers
 cd customers
 go mod tidy
@@ -73,9 +73,8 @@ Run project commands at the project root. Use `--help` at any level or
 
 ### Coding agents in plugin projects
 
-With the development CLI, `composite-rest initialize` includes repository-local
-instructions. To try this before release, run `go install ./cmd/vmcp-tools`
-from the CLI module in this checkout. Open the plugin directory as the agent
+`composite-rest initialize` includes repository-local instructions.
+Open the plugin directory as the agent
 workspace and commit the guides alongside the project.
 
 For a project that already has `vmcp.json`, run these commands from its root.
@@ -150,7 +149,7 @@ bindings separately in the gateway. Local generation and builds use saved contra
 | Compiler | TinyGo by default, standard Go with `--compiler go` |
 | Plugin version | Chosen by the plugin author independently of the SDK version |
 
-See the [release notes](cli/release-notes/v1.2.0.md) and [Apache 2.0 license](LICENSE).
+See the [release notes](cli/release-notes/v1.3.0.md) and [Apache 2.0 license](LICENSE).
 
 ## Prebuilt CLI archives
 
@@ -163,7 +162,7 @@ Verify the Apple Silicon download with Cosign 3. For a manual backfill from main
 
 ```sh
 set -eu
-tag=v1.2.0
+tag=v1.3.0
 ref=refs/tags/cli/$tag
 archive="vmcp-tools_${tag}_darwin_arm64.tar.gz"
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
