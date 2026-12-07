@@ -34,6 +34,7 @@ vmcp-tools composite-rest initialize example.org/sample
 cd sample
 test -s .github/copilot-instructions.md
 test -s .agents/skills/vmcp-compose/SKILL.md
+test -s .agents/skills/vmcp-sdk/SKILL.md
 test -s .agents/skills/vmcp-verify/SKILL.md
 vmcp-tools composite-rest agents show AGENT.md | cmp - AGENT.md
 go mod tidy

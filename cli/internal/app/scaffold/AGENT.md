@@ -7,7 +7,10 @@ overview”, carry the work through implementation and local verification.
 Read the relevant project skills directly if your agent does not load them automatically.
 
 - [Design and implement a tool](.agents/skills/vmcp-compose/SKILL.md) covers catalog discovery, questions to ask, CLI commands and typed Go handlers.
+- [Write a Go handler with the SDK](.agents/skills/vmcp-sdk/SKILL.md) provides the supported API, generated helpers, error handling and tests. Read it before implementing handlers.
 - [Test and deliver a plugin](.agents/skills/vmcp-verify/SKILL.md) covers contract drift, mocks, WASM validation and authorized publication.
+
+Use compact CLI summaries first. Inspect only relevant fields. Treat ellipses as omitted information. Use explicit JSON for exact constraints and automation.
 
 Start with the requested input and output, existing handlers and pinned contracts.
 Look up missing operation details before asking questions. Ask together about

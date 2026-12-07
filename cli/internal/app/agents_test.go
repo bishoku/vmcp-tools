@@ -161,3 +161,71 @@ func TestRepositoryOverviewGuide(t *testing.T) {
 	must("composite-rest", "generate")
 	commands(".agents/skills/vmcp-verify/SKILL.md")
 }
+
+func TestGuideUpdate(t *testing.T) {
+	dir := t.TempDir()
+	const old = "# vMCP project instructions\n\nRead [AGENT.md](AGENT.md) before working on this plugin. Follow its linked\nproject skills for the requested task, opening the files directly as needed.\n"
+	for file, text := range map[string]string{"AGENTS.md": old, "CLAUDE.md": "custom"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, preview := range []bool{true, false, false} {
+		var out bytes.Buffer
+		if err := syncGuides(dir, preview, true, &out); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+		if err != nil || (preview && string(got) != old) || (!preview && !strings.Contains(string(got), "vmcp-sdk")) {
+			t.Fatal(out.String(), err)
+		}
+		custom, err := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
+		if err != nil || string(custom) != "custom" {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Compile both Go blocks exactly as shipped, against a real generated helper.
+func exerciseSDKGuide(t *testing.T) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	must := func(args ...string) {
+		t.Helper()
+		if err := Run(append([]string{"composite-rest"}, args...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must("initialize", "example.org/guide")
+	t.Chdir("guide")
+	must("tool", "add", "summary")
+	must("dependency", "add", "customer", "--upstream", "crm", "--operation", "lookup", "--tool", "summary")
+	data, err := os.ReadFile(".agents/skills/vmcp-sdk/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := strings.Split(string(data), "```go\n")
+	if len(blocks) != 3 {
+		t.Fatal("expected handler and native test")
+	}
+	for i, file := range []string{toolFile("summary"), "summary_test.go"} {
+		code, _, _ := strings.Cut(blocks[i+1], "```")
+		if err = os.WriteFile(file, []byte(code), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = command(exec.Command("go", "mod", "tidy")); err != nil {
+		t.Fatal(err)
+	}
+	must("generate")
+	must("test")
+	if os.Getenv("VMCP_TEST_TINYGO") == "1" {
+		fixture := `[{"tool":"summary","name":"lookup","input":{"id":"42"},"batches":[[{"name":"customer","args":{"id":"42"},"reply":{"name":"Ada"}}]],"want":{"name":"Ada"}}]`
+		if err = os.WriteFile("mock.json", []byte(fixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+		must("build")
+		must("validate", "plugin.vmcp")
+		must("mock", "--package", "plugin.vmcp")
+	}
+}

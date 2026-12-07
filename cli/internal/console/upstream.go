@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/bishoku/vmcp-tools/cli/internal/management"
+	"github.com/bishoku/vmcp-tools/cli/internal/schemafmt"
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 )
@@ -19,19 +20,45 @@ func cmd(use, short string, n int, run func(*cobra.Command, []string) error) *co
 func Output(c *cobra.Command) {
 	c.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		f, _ := cmd.Flags().GetString("output")
-		if f != "" && f != "json" && f != "yaml" {
+		if cmd.Flags().Lookup("max-bytes") != nil {
+			n, _ := cmd.Flags().GetInt("max-bytes")
+			if n < 128 {
+				return fmt.Errorf("--max-bytes must be at least 128")
+			}
+		}
+		if f == "compact" && cmd.Annotations["compact"] != "true" {
+			return fmt.Errorf("compact output is unavailable for this command")
+		}
+		if f == "json" || f == "yaml" {
+			for _, k := range []string{"depth", "max-bytes", "descriptions", "input-only", "output-only", "output-path", "find-field", "signatures"} {
+				if cmd.Flags().Changed(k) {
+					return fmt.Errorf("--%s requires compact output", k)
+				}
+			}
+		}
+		if f != "" && f != "compact" && f != "json" && f != "yaml" {
 			return fmt.Errorf("unknown output %q", f)
 		}
 		return nil
 	}
-	c.PersistentFlags().StringP("output", "o", "", "json or yaml (default table for lists, JSON for details)")
+	help := "json or yaml"
+	if c.Name() == "upstream" || c.Name() == "dependency" {
+		help += ", or compact (default for discovery)"
+	}
+	c.PersistentFlags().StringP("output", "o", "", help)
 }
 
 func Print(c *cobra.Command, v any, rows ...[]string) error {
 	f, _ := c.Flags().GetString("output")
 	w := c.OutOrStdout()
-	if f == "" && len(rows) > 0 {
-		t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	if (f == "" || f == "compact") && len(rows) > 0 {
+		var buf strings.Builder
+		bounded := c.Flags().Lookup("max-bytes") != nil
+		dest := w
+		if bounded {
+			dest = &buf
+		}
+		t := tabwriter.NewWriter(dest, 0, 4, 2, ' ', 0)
 		for _, row := range rows {
 			for i, s := range row {
 				q := strconv.Quote(s)
@@ -39,7 +66,14 @@ func Print(c *cobra.Command, v any, rows ...[]string) error {
 			}
 			fmt.Fprintln(t, strings.Join(row, "\t"))
 		}
-		return t.Flush()
+		if err := t.Flush(); err != nil {
+			return err
+		}
+		if bounded {
+			n, _ := c.Flags().GetInt("max-bytes")
+			return Summary(c, strings.TrimSuffix(buf.String(), "\n"), n)
+		}
+		return nil
 	}
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -99,6 +133,7 @@ func (o *Options) upstreams() *cobra.Command {
 		}
 		return Print(c, items, rows...)
 	})
+	Budget(list)
 	list.Flags().StringVar(&kind, "type", "", "filter by kind")
 	list.Flags().StringVar(&team, "team", "", "filter by owner")
 	list.Flags().StringVar(&search, "search", "", "match slug or name")
@@ -111,8 +146,14 @@ func (o *Options) upstreams() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if Compact(c) {
+			n, _ := c.Flags().GetInt("max-bytes")
+			return Summary(c, upstreamSummary(u), n)
+		}
 		return Print(c, u)
 	})
+	Budget(get)
+	var signatures bool
 	ops := cmd("operations SLUG", "List configured REST operations", 1, func(c *cobra.Command, a []string) error {
 		client, err := o.Client()
 		if err != nil {
@@ -133,9 +174,37 @@ func (o *Options) upstreams() *cobra.Command {
 				rows = append(rows, []string{p.Name, p.Method, p.Path, strconv.FormatBool(p.Enabled), strconv.FormatBool(p.ReadOnly)})
 			}
 		}
+		if signatures {
+			var lines []string
+			byName := map[string]management.Tool{}
+			for _, op := range items {
+				if op.Enabled {
+					ts, e := client.Tools(c.Context(), a[0])
+					if e != nil {
+						return e
+					}
+					for _, t := range ts {
+						byName[t.Name] = t
+					}
+					break
+				}
+			}
+			for _, op := range items {
+				if t, ok := byName[op.Name]; ok && op.Enabled {
+					lines = append(lines, Signature(t.Name, t.Input, t.Output))
+				} else {
+					lines = append(lines, operationLine(op)+" (tool schema unavailable)")
+				}
+			}
+			n, _ := c.Flags().GetInt("max-bytes")
+			return Summary(c, strings.Join(lines, "\n"), n)
+		}
 		return Print(c, items, rows...)
 	})
+	Budget(ops)
+	ops.Flags().BoolVar(&signatures, "signatures", false, "show tool input and output summaries")
 	ops.Flags().StringVar(&opSearch, "search", "", "match operation, description or path")
+	var detailOptions *schemafmt.Options
 	detail := cmd("operation SLUG NAME", "Show published tool schemas and REST definition when available", 2, func(c *cobra.Command, a []string) error {
 		client, err := o.Client()
 		if err != nil {
@@ -160,10 +229,17 @@ func (o *Options) upstreams() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if Compact(c) {
+				return showOperation(c, a[0], op, &t, *detailOptions)
+			}
 			result["tool"] = t
+		}
+		if Compact(c) {
+			return showOperation(c, a[0], op, nil, *detailOptions)
 		}
 		return Print(c, result)
 	})
+	detailOptions = SchemaFlags(detail)
 	tools := cmd("tools SLUG", "Show cached tool schemas for any provider", 1, func(c *cobra.Command, a []string) error {
 		client, err := o.Client()
 		if err != nil {
@@ -173,8 +249,20 @@ func (o *Options) upstreams() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if Compact(c) {
+			var lines []string
+			for _, t := range ts {
+				lines = append(lines, Signature(t.Name, t.Input, t.Output))
+			}
+			n, _ := c.Flags().GetInt("max-bytes")
+			return Summary(c, strings.Join(lines, "\n"), n)
+		}
 		return Print(c, ts)
 	})
+	Budget(tools)
+	for _, c := range []*cobra.Command{list, get, ops, detail, tools} {
+		c.Annotations = map[string]string{"compact": "true"}
+	}
 	group.AddCommand(list, get, ops, detail, tools)
 	return group
 }
