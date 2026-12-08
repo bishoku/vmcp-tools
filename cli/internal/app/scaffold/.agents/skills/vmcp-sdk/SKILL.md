@@ -28,36 +28,36 @@ live inspect and add when known. The last reads the local pin, including
 the projected result the SDK actually decodes. Use --find-field or
 --output-path for nested data. Preserve a real inner field named result.
 
-Edit tool_summary_handler.go. Keep the generated function name. Choose
-the exact helper and field spellings from generated_dependencies.go.
+Edit internal/tools/summary/handler.go. Set the public description in vmcp.yaml. Substitute your module path for example.org/guide. Inspect the generated customer package for exact field names.
 For a required string id and name the complete handler can look like this.
 
 ```go
-package main
+package summary
 
 import (
 	"errors"
+	"example.org/guide/internal/gen/dependencies/customer"
 
 	"github.com/bishoku/vmcp-tools/sdk"
 )
 
-type SummaryInput struct {
+type Input struct {
 	ID string `json:"id" description:"Customer identifier"`
 }
-type SummaryOutput struct {
+type Output struct {
 	Name string `json:"name"`
 }
 
-// @description Return the name of the requested customer.
-func handle_summary(c sdk.Context, in SummaryInput) (SummaryOutput, error) {
+// Handle returns the name of the requested customer.
+func Handle(c sdk.Context, in Input) (Output, error) {
 	if in.ID == "" {
-		return SummaryOutput{}, errors.New("customer id is required")
+		return Output{}, errors.New("customer id is required")
 	}
-	customer, err := CallCustomer(c, CustomerInput{ID: in.ID})
+	reply, err := customer.Call(c, customer.Input{ID: in.ID})
 	if err != nil {
-		return SummaryOutput{}, err
+		return Output{}, err
 	}
-	return SummaryOutput{Name: customer.Name}, nil
+	return Output{Name: reply.Name}, nil
 }
 ```
 
@@ -69,16 +69,16 @@ into checked local values before using them. Avoid leaking raw replies in errors
 
 ## Calls and lifetime
 
-- CallCustomer(c, args) returns the typed projected reply and an error.
+- customer.Call(c, args) returns the typed projected reply and an error.
   Its logical alias is customer. Each alias must be declared for every
   handler that might use it, including conditional paths.
 - c.Call("customer", args, &reply) uses the same host for a manual call.
   Pass an object matching the pinned input and a non-nil destination pointer.
-  Declare indirect names on the handler with // @depends customer.
+  Declare indirect names in tools.summary.dependencies in vmcp.yaml.
 - For dependent calls, validate the first result before constructing the next
   input. Skip optional calls explicitly. Bound page counts and fan-out.
-- For independent calls use c.Parallel(RequestQuality(q, &quality),
-  RequestIssues(i, &issues)). The manual equivalent uses sdk.Request{Name:
+- For independent calls use c.Parallel(quality.Request(q, &gate),
+  issues.Request(i, &counts)). The manual equivalent uses sdk.Request{Name:
   "quality", Args: q, Into: &quality}. Each destination must be distinct.
   Replies decode in submission order. On error some destinations may already
   be populated. Discard that batch or make separate calls for partial results.
@@ -91,12 +91,12 @@ into checked local values before using them. Avoid leaking raw replies in errors
 
 ## Test the handler without a live service
 
-Save as a separate _test.go file. Batch injection is for native tests.
+Save in internal/tools/summary/handler_test.go. Batch injection is for native tests.
 Assert aliases and arguments, then return one raw projected JSON value per
 request. Also cover host errors and skipped branches when relevant.
 
 ```go
-package main
+package summary
 
 import (
 	"encoding/json"
@@ -116,7 +116,7 @@ func TestSummary(t *testing.T) {
 		}
 		return []json.RawMessage{json.RawMessage(`{"name":"Ada"}`)}, nil
 	}}
-	got, err := handle_summary(c, SummaryInput{ID: "42"})
+	got, err := Handle(c, Input{ID: "42"})
 	if err != nil || got.Name != "Ada" {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -128,3 +128,11 @@ Run gofmt on edited files, go mod tidy when needed, then
 and `go test ./...`. Review public schemas and declared aliases. Follow
 [verify](../vmcp-verify/SKILL.md) for TinyGo checks and package mocks.
 Publish only with explicit authorization.
+
+
+## Focused examples
+
+Read only the relevant example for [sequential calls](references/sequential.md),
+[parallel calls](references/parallel.md), [conditional calls](references/conditional.md)
+or [failure handling](references/error-handling.md). Each uses the repository
+overview aliases. Replace module paths and fields with the local contract.

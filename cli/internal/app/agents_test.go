@@ -27,7 +27,7 @@ func TestAgentRetrofit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const projectJSON = `{"name":"existing","version":"1","bindings":{}}`
+	const projectJSON = `{"schemaVersion":2,"name":"existing","version":"1","tools":{},"dependencies":{}}`
 	write(config, projectJSON)
 	write("AGENTS.md", "local policy")
 	write("plugin.json", "existing draft")
@@ -150,7 +150,7 @@ func TestRepositoryOverviewGuide(t *testing.T) {
 	}
 	commands(exampleGuide)
 	server.Close()
-	for name, lang := range map[string]string{toolFile("overview"): "go", "mock.json": "json"} {
+	for name, lang := range map[string]string{toolFile("overview"): "go", "internal/tools/overview/testdata/success.json": "json"} {
 		if err := os.WriteFile(name, []byte(block(exampleGuide, lang)), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +208,7 @@ func exerciseSDKGuide(t *testing.T) {
 	if len(blocks) != 3 {
 		t.Fatal("expected handler and native test")
 	}
-	for i, file := range []string{toolFile("summary"), "summary_test.go"} {
+	for i, file := range []string{toolFile("summary"), "internal/tools/summary/handler_test.go"} {
 		code, _, _ := strings.Cut(blocks[i+1], "```")
 		if err = os.WriteFile(file, []byte(code), 0600); err != nil {
 			t.Fatal(err)
@@ -221,11 +221,11 @@ func exerciseSDKGuide(t *testing.T) {
 	must("test")
 	if os.Getenv("VMCP_TEST_TINYGO") == "1" {
 		fixture := `[{"tool":"summary","name":"lookup","input":{"id":"42"},"batches":[[{"name":"customer","args":{"id":"42"},"reply":{"name":"Ada"}}]],"want":{"name":"Ada"}}]`
-		if err = os.WriteFile("mock.json", []byte(fixture), 0600); err != nil {
+		if err = os.WriteFile("internal/tools/summary/testdata/success.json", []byte(fixture), 0600); err != nil {
 			t.Fatal(err)
 		}
 		must("build")
-		must("validate", "plugin.vmcp")
-		must("mock", "--package", "plugin.vmcp")
+		must("validate", "dist/plugin.vmcp")
+		must("mock", "--package", "dist/plugin.vmcp")
 	}
 }

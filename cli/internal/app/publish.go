@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/console"
-	"github.com/bishoku/vmcp-tools/cli/internal/management"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/console"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/management"
 	"github.com/spf13/cobra"
 )
 
@@ -76,7 +76,7 @@ func publishCommand(o *console.Options, prepare func() error) *cobra.Command {
 		if err = json.Unmarshal(data, &pkg); err != nil {
 			return err
 		}
-		if err = replaceGenerated("plugin.vmcp", data); err != nil {
+		if err = replaceGenerated(artifact("plugin.vmcp"), data); err != nil {
 			return err
 		}
 		owner := m.Scope

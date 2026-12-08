@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/management"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/management"
 )
 
 func TestPublishPrompts(t *testing.T) {
@@ -59,7 +59,7 @@ func verifyPublish(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		local, err := os.ReadFile("plugin.vmcp")
+		local, err := os.ReadFile("dist/plugin.vmcp")
 		if err != nil || !bytes.Equal(raw, local) || !bytes.Contains(raw, []byte("overview")) {
 			t.Error("unexpected uploaded bytes")
 			return
@@ -71,20 +71,26 @@ func verifyPublish(t *testing.T) {
 	if err := Run([]string{"config", "set-context", "publish", "--server", server.URL}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile("plugin.vmcp", []byte("stale"), 0600); err != nil {
+	if err := os.WriteFile("dist/plugin.vmcp", []byte("stale"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"composite-rest", "publish", "--context", "publish", "--repository", "https://example.org/repo", "--team", "support", "--yes"}
 	if err := Run(args); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile("broken.go", []byte("bad source"), 0600); err != nil {
+	if err := Run([]string{"composite-rest", "mock", "--package", "dist/plugin.vmcp"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("internal/tools/overview/broken.go", []byte("bad source"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if Run(args) == nil || calls.Load() != 1 {
 		t.Fatal("failed build uploaded a package")
 	}
-	if err := os.Remove("broken.go"); err != nil {
+	if _, err := os.Stat("dist/plugin.vmcp"); !os.IsNotExist(err) {
+		t.Fatal("stale package survived failed build")
+	}
+	if err := os.Remove("internal/tools/overview/broken.go"); err != nil {
 		t.Fatal(err)
 	}
 }

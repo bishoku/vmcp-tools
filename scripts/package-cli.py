@@ -10,7 +10,7 @@ import subprocess
 import tarfile
 import tempfile
 
-MODULE = "github.com/bishoku/vmcp-tools/cli"
+MODULE = "github.com/bishoku/vmcp-tools/cli/v2"
 
 
 def archive(target, files):
@@ -25,8 +25,8 @@ def archive(target, files):
 
 
 def build(tag, sha, output):
-    if not re.fullmatch(r"v1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag) or not re.fullmatch("[0-9a-f]{40}", sha):
-        raise ValueError("expected a stable v1 tag and full commit")
+    if not re.fullmatch(r"v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag) or not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError("expected a stable v2 tag and full commit")
     output = output.resolve()
     output.mkdir()
     with tempfile.TemporaryDirectory() as tmp:

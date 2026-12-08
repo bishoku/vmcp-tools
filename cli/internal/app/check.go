@@ -33,7 +33,7 @@ func guestCommand(compiler, action string, args ...string) *exec.Cmd {
 // Inspect the actual target dependency graph, including local replacements.
 // This is a source convention for reviewed plugins. It cannot attest a binary.
 func checkSource(compiler string) error {
-	cmd := guestCommand(compiler, "list", "-deps", "-json", ".")
+	cmd := guestCommand(compiler, "list", "-deps", "-json", target())
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {

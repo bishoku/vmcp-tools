@@ -10,27 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
-	"strings"
-
-	"github.com/bishoku/vmcp-tools/cli/internal/dependency"
-	"github.com/bishoku/vmcp-tools/internal/contract"
 )
 
 const defaultSDK = "v1.0.0"
-const config = "vmcp.json"
-
-type binding struct {
-	Tools     []string             `json:"tools,omitempty"`
-	Contract  *dependency.Contract `json:"contract,omitempty"`
-	Upstream  string               `json:"upstream"`
-	Operation string               `json:"operation"`
-}
-type project struct {
-	Name     string             `json:"name"`
-	Version  string             `json:"version"`
-	Bindings map[string]binding `json:"bindings"`
-}
 
 var valid = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
@@ -49,6 +31,24 @@ func pretty(v any) []byte {
 	return append(b, '\n')
 }
 
+const projectGuide = `Edit vmcp.yaml and internal/tools. Put shared domain packages under internal.
+Commit contracts and generated Go alongside your code. Build outputs go to dist/.
+See AGENT.md for the project skills.
+
+1. Run vmcp-tools composite-rest tool add NAME.
+2. Bind REST operations with vmcp-tools composite-rest dependency add.
+3. Implement Handle, add native tests and replace the starter testdata fixture.
+4. Run the following commands at the project root.
+
+    vmcp-tools composite-rest generate
+    vmcp-tools composite-rest status
+    vmcp-tools composite-rest test
+    vmcp-tools composite-rest check
+    vmcp-tools composite-rest build
+    vmcp-tools composite-rest validate
+    vmcp-tools composite-rest mock --package dist/plugin.vmcp
+`
+
 func initialize(a []string) error {
 
 	if len(a) == 0 {
@@ -66,9 +66,17 @@ func initialize(a []string) error {
 	if !valid.MatchString(name) {
 		return errors.New("invalid plugin name")
 	}
-	if e := os.Mkdir(dir, 0755); e != nil {
-		return e
+	target := filepath.Clean(dir)
+	if _, err := os.Lstat(target); err == nil {
+		return fmt.Errorf("%s already exists", target)
+	} else if !os.IsNotExist(err) {
+		return err
 	}
+	dir, err := os.MkdirTemp(filepath.Dir(target), ".vmcp-init-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
 	version := defaultSDK
 	for _, args := range [][]string{{"mod", "init", a[0]}, {"mod", "edit", "-go=1.27.4", "-require=github.com/bishoku/vmcp-tools@" + version}} {
 		c := exec.Command("go", args...)
@@ -77,22 +85,40 @@ func initialize(a []string) error {
 			return e
 		}
 	}
+	initial := project{SchemaVersion: 2, Name: name, Version: "0.1.0", Tools: map[string]toolSpec{}, Bindings: map[string]binding{}}
+	data, err := initial.encode()
+	if err != nil {
+		return err
+	}
 	files := map[string][]byte{
-		config:        pretty(project{name, "0.1.0", map[string]binding{}}),
-		"main.go":     []byte("package main\n\n//go:generate vmcp-tools composite-rest generate\nfunc main() {}\n"),
-		"mock.json":   []byte("[]\n"),
-		entry:         []byte(header),
-		"plugin.json": pretty(contract.Manifest{ABI: "c1", Name: name, Version: "0.1.0"}),
+		config:               data,
+		"cmd/plugin/main.go": []byte("package main\n\n//go:generate vmcp-tools composite-rest generate\nfunc main() {}\n"),
+		entry:                []byte(emptyEntry),
+		".gitignore":         []byte("/dist/\n"),
+		"README.md":          []byte("# " + name + "\n\n" + projectGuide),
 	}
 	for file, b := range files {
-		if e := os.WriteFile(filepath.Join(dir, file), b, 0644); e != nil {
-			return e
+		path := filepath.Join(dir, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, b, 0644); err != nil {
+			return err
 		}
 	}
-	if err := installGuides(dir, false, io.Discard); err != nil {
-		return fmt.Errorf("install agent guides (retry with composite-rest agents init): %w", err)
+	tidy := exec.Command("go", "mod", "tidy")
+	tidy.Dir = dir
+	if err := command(tidy); err != nil {
+		return err
 	}
-	fmt.Printf("Created %s. Open AGENT.md for coding agent guidance. Inside the project run go mod tidy and vmcp-tools composite-rest tool add.\n", dir)
+	if err := installGuides(dir, false, io.Discard); err != nil {
+		return fmt.Errorf("install agent guides: %w", err)
+	}
+	if err := os.Rename(dir, target); err != nil {
+		return err
+	}
+	dir = target
+	fmt.Printf("Created %s. Open AGENT.md for coding agent guidance. Inside the project run vmcp-tools composite-rest tool add.\n", dir)
 	return nil
 }
 
@@ -101,104 +127,98 @@ func syncManaged() error {
 	return e
 }
 
-func toolFile(n string) string { return "tool_" + n + "_handler.go" }
-func addTool(n string) error {
-	if err := syncManaged(); err != nil {
-		return err
-	}
-	file := toolFile(n)
-	b, e := format.Source([]byte(fmt.Sprintf(toolStub, symbol(n))))
-	if e != nil {
-		return e
-	}
-	f, e := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-	if e != nil {
-		return e
-	}
-	_, e = f.Write(b)
-	e = errors.Join(e, f.Close())
-	if e == nil {
-		_, _, e = generate()
-	}
-	if e != nil {
-		return errors.Join(e, os.Remove(file))
-	}
-	fmt.Println("Edit", file, "and fill in @description, then run vmcp-tools composite-rest generate")
-	return nil
-}
-
-func describeTool(n string) error {
-	m, p, e := generate()
-	if e != nil {
-		return e
-	}
-	t, e := m.Select(n)
-	if e != nil {
-		return e
-	}
-
-	bindings := map[string]any{}
-	for _, d := range t.Dependencies {
-		bindings[d] = nil
-		if b, ok := p.Bindings[d]; ok {
-			bindings[d] = b
-		}
-	}
-	fmt.Print(string(pretty(struct {
-		contract.Tool
-		Bindings map[string]any `json:"bindings"`
-	}{t, bindings})))
-	return nil
-}
-
-func removeTool(n string) error {
-	m, p, e := generate()
-	if e != nil {
-		return e
-	}
-	if _, e = m.Select(n); e != nil {
-		return e
-	}
-	file := toolFile(n)
-	backup := file + ".removed"
-	if _, e := os.Lstat(backup); !os.IsNotExist(e) {
-		return fmt.Errorf("move existing %s first", backup)
-	}
-	if e := os.Rename(file, backup); e != nil {
-		return e
-	}
-	changed := false
-	for key, b := range p.Bindings {
-		if slices.Contains(b.Tools, n) {
-			b.Tools = slices.DeleteFunc(b.Tools, func(t string) bool { return t == n })
-			p.Bindings[key] = b
-			changed = true
-		}
-	}
-	if _, _, e := render(p, changed); e != nil {
-		return errors.Join(e, os.Rename(backup, file))
-	}
-	fmt.Println("Archived", backup)
-	return nil
-}
-
-func symbol(n string) string { return strings.NewReplacer("_", "_u", "-", "_h", ".", "_d").Replace(n) }
-
-const toolStub = `package main
+const toolStub = `package %[1]s
 import ("errors";"github.com/bishoku/vmcp-tools/sdk")
 
-type Input_%[1]s struct {
+type Input struct {
     // ID string ` + "`" + `json:"id" description:"Unique customer identifier"` + "`" + `
 }
 
-type Output_%[1]s struct {
+type Output struct {
     // Name string ` + "`" + `json:"name" description:"Customer display name"` + "`" + `
 }
 
-// Add public text after @description. Repeat the annotation for each line.
-//
-// @description
-func handle_%[1]s(c sdk.Context,in Input_%[1]s)(Output_%[1]s,error){
- return Output_%[1]s{},errors.New("tool not implemented")
+// Handle implements the tool declared in vmcp.yaml.
+func Handle(c sdk.Context,in Input)(Output,error){
+ return Output{},errors.New("tool not implemented")
 }
 `
+
+func addTool(n string) error {
+	p, err := loadProject()
+	if err != nil {
+		return err
+	}
+	if _, ok := p.Tools[n]; ok {
+		return errors.New("tool already exists")
+	}
+	p.Tools[n] = toolSpec{}
+	if err = p.validateNames(); err != nil {
+		return err
+	}
+	dir := p.dir(n)
+	if err = localDestination(dir); err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(dir), 0755); err != nil {
+		return err
+	}
+	dirTmp, err := os.MkdirTemp(filepath.Dir(dir), ".draft-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dirTmp)
+	if err = os.Mkdir(filepath.Join(dirTmp, "testdata"), 0755); err != nil {
+		return err
+	}
+	for file, src := range map[string]string{"handler.go": fmt.Sprintf(toolStub, p.pkg(n)), "handler_test.go": fmt.Sprintf("package %s\n\n// Add native tests using sdk.Context.Batch. See the vmcp-sdk guide.\n", p.pkg(n))} {
+		data, e := format.Source([]byte(src))
+		if e != nil {
+			return e
+		}
+		if e = os.WriteFile(filepath.Join(dirTmp, file), data, 0644); e != nil {
+			return e
+		}
+	}
+	fixture := pretty(map[string]any{"name": "success", "input": map[string]any{}, "batches": []any{}, "want": map[string]any{}})
+	if err = os.WriteFile(filepath.Join(dirTmp, "testdata", "success.json"), fixture, 0644); err != nil {
+		return err
+	}
+	if _, e := os.Lstat(dir); !os.IsNotExist(e) {
+		return fmt.Errorf("tool directory already exists: %s", dir)
+	}
+	if err = os.Rename(dirTmp, dir); err != nil {
+		return err
+	}
+	if err = saveProject(p); err != nil {
+		return errors.Join(err, os.Rename(dir, dirTmp))
+	}
+	fmt.Println("Edit", toolFile(n), "and its testdata. Set the public description in vmcp.yaml.")
+	return nil
+}
+func removeTool(n string) error {
+	p, err := loadProject()
+	if err != nil {
+		return err
+	}
+	if _, ok := p.Tools[n]; !ok {
+		return errors.New("unknown tool")
+	}
+	dir := p.dir(n)
+	if err = localDestination(dir); err != nil {
+		return err
+	}
+	archive := filepath.Join(filepath.Dir(dir), "_removed_"+p.pkg(n))
+	if _, err = os.Lstat(archive); !os.IsNotExist(err) {
+		return fmt.Errorf("move existing archive %s first", archive)
+	}
+	if err = os.Rename(dir, archive); err != nil {
+		return err
+	}
+	delete(p.Tools, n)
+	if err = saveProject(p); err != nil {
+		return errors.Join(err, os.Rename(archive, dir))
+	}
+	fmt.Println("Archived", archive)
+	return nil
+}

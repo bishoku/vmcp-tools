@@ -34,73 +34,105 @@ vmcp-tools composite-rest dependency add issues --upstream jira --operation coun
 ```
 
 Inspect generated types before adapting this example. Here all fields are
-required. Keep the actual CLI-generated handler identifier.
+required. Use your own module path in imports. This example uses example.org/summary. Set the overview description in vmcp.yaml.
 
 ```go
-package main
+package overview
 
 import (
     "errors"
+    "example.org/summary/internal/gen/dependencies/repository"
+    "example.org/summary/internal/gen/dependencies/quality"
+    "example.org/summary/internal/gen/dependencies/issues"
 
     "github.com/bishoku/vmcp-tools/sdk"
 )
 
-type OverviewInput struct {
+type Input struct {
     Slug string `json:"slug" description:"Repository slug"`
 }
 
-type OverviewOutput struct {
+type Output struct {
     Repository  string `json:"repository"`
     QualityGate string `json:"qualityGate"`
     OpenIssues  int64  `json:"openIssues"`
 }
 
-// @description Return the repository name, quality gate and open issue count.
-func handle_overview(c sdk.Context, in OverviewInput) (OverviewOutput, error) {
-    repo, err := CallRepository(c, RepositoryInput{Slug: in.Slug})
+// Handle combines three providers.
+func Handle(c sdk.Context, in Input) (Output, error) {
+    repo, err := repository.Call(c, repository.Input{Slug: in.Slug})
     if err != nil {
-        return OverviewOutput{}, err
+        return Output{}, err
     }
     if repo.SonarKey == "" || repo.JiraKey == "" {
-        return OverviewOutput{}, errors.New("missing repository project mapping")
+        return Output{}, errors.New("missing repository project mapping")
     }
-    var quality QualityOutput
-    var issues IssuesOutput
+    var gate quality.Output
+    var counts issues.Output
     err = c.Parallel(
-        RequestQuality(QualityInput{Key: repo.SonarKey}, &quality),
-        RequestIssues(IssuesInput{Project: repo.JiraKey}, &issues),
+        quality.Request(quality.Input{Key: repo.SonarKey}, &gate),
+        issues.Request(issues.Input{Project: repo.JiraKey}, &counts),
     )
     if err != nil {
-        return OverviewOutput{}, err
+        return Output{}, err
     }
-    return OverviewOutput{
-        Repository: repo.Name, QualityGate: quality.Status, OpenIssues: issues.Total,
+    return Output{
+        Repository: repo.Name, QualityGate: gate.Status, OpenIssues: counts.Total,
     }, nil
 }
 ```
 
-Append a scenario like this to `mock.json`. Preserve existing scenarios.
+Replace the starter in `internal/tools/overview/testdata/success.json`. Preserve existing scenarios.
 The second batch verifies the actual cross-service key mapping. The zero
 count verifies that the output keeps a valid zero.
 
 ```json
-[
-  {
-    "tool": "overview",
-    "name": "mapped projects with no open issues",
-    "input": {"slug": "demo"},
-    "batches": [
-      [
-        {"name": "repository", "args": {"slug": "demo"}, "reply": {"name": "Demo", "sonarKey": "demo-main", "jiraKey": "DEM"}}
-      ],
-      [
-        {"name": "quality", "args": {"key": "demo-main"}, "reply": {"status": "OK"}},
-        {"name": "issues", "args": {"project": "DEM"}, "reply": {"total": 0}}
-      ]
+{
+  "name": "mapped projects with no open issues",
+  "input": {
+    "slug": "demo"
+  },
+  "batches": [
+    [
+      {
+        "name": "repository",
+        "args": {
+          "slug": "demo"
+        },
+        "reply": {
+          "name": "Demo",
+          "sonarKey": "demo-main",
+          "jiraKey": "DEM"
+        }
+      }
     ],
-    "want": {"repository": "Demo", "qualityGate": "OK", "openIssues": 0}
+    [
+      {
+        "name": "quality",
+        "args": {
+          "key": "demo-main"
+        },
+        "reply": {
+          "status": "OK"
+        }
+      },
+      {
+        "name": "issues",
+        "args": {
+          "project": "DEM"
+        },
+        "reply": {
+          "total": 0
+        }
+      }
+    ]
+  ],
+  "want": {
+    "repository": "Demo",
+    "qualityGate": "OK",
+    "openIssues": 0
   }
-]
+}
 ```
 
 Add native tests for missing keys and upstream failures. Confirm that missing

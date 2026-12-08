@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
+
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/dependency"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/dependency"
 	"github.com/spf13/cobra"
 )
 
@@ -202,14 +202,7 @@ func selectDependencies(c *cobra.Command, d *catalog, p project, tools []string,
 		}
 	}
 	if len(tools) == 0 {
-		files, err := filepath.Glob("tool_*_handler.go")
-		if err != nil {
-			return nil, nil, err
-		}
-		var names []string
-		for _, file := range files {
-			names = append(names, strings.TrimSuffix(strings.TrimPrefix(file, "tool_"), "_handler.go"))
-		}
+		names := slices.Sorted(maps.Keys(p.Tools))
 		if len(names) == 1 {
 			tools = names
 		} else {
@@ -265,8 +258,8 @@ func addDependencies(c *cobra.Command, d *catalog, p project, picks []pick, tool
 		if !valid.MatchString(tool) {
 			return errors.New("invalid tool")
 		}
-		if _, err := os.Stat(toolFile(tool)); err != nil {
-			return err
+		if _, ok := p.Tools[tool]; !ok {
+			return fmt.Errorf("unknown tool %q", tool)
 		}
 	}
 	for _, x := range picks {
@@ -291,10 +284,18 @@ func addDependencies(c *cobra.Command, d *catalog, p project, picks []pick, tool
 		}
 		b.Contract = remote
 		p.Bindings[x.name] = b
+		for _, name := range tools {
+			t := p.Tools[name]
+			if !slices.Contains(t.Dependencies, x.name) {
+				t.Dependencies = append(t.Dependencies, x.name)
+				slices.Sort(t.Dependencies)
+				p.Tools[name] = t
+			}
+		}
 	}
 	if err := saveProject(p); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.ErrOrStderr(), "Saved %d dependencies for %s in vmcp.json. See generated_dependencies.go for Go helpers.\n", len(picks), strings.Join(tools, ", "))
+	fmt.Fprintf(c.ErrOrStderr(), "Saved %d dependencies for %s in vmcp.yaml. See internal/gen/dependencies for Go helpers.\n", len(picks), strings.Join(tools, ", "))
 	return nil
 }

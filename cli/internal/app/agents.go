@@ -21,7 +21,7 @@ func agentCommands() *cobra.Command {
 	group := &cobra.Command{Use: "agents", Short: "Manage repository-local instructions for coding agents"}
 	var preview, update bool
 	initCmd := &cobra.Command{
-		Use: "init", Short: "Add missing agent guides to an existing vmcp.json project",
+		Use: "init", Short: "Add missing agent guides to an existing vmcp.yaml project",
 		Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 			if _, err := loadProject(); err != nil {
 				return fmt.Errorf("run in a managed plugin directory: %w", err)

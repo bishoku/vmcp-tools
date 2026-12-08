@@ -23,15 +23,12 @@ func TestContract(t *testing.T) {
 	if len(Risks(a, next)) < 4 {
 		t.Fatal(Risks(a, next))
 	}
-	src, err := Generate(map[string]*Contract{"lookup": a})
-	if err != nil || !strings.Contains(string(src), "[]LookupOutputItem") {
+	src, err := Generate("lookup", "lookup", a)
+	if err != nil || !strings.Contains(string(src), "[]OutputItem") {
 		t.Fatal(string(src), err)
 	}
-	if _, err = Generate(map[string]*Contract{"a-b": a, "a_b": b}); err == nil {
-		t.Fatal("name collision accepted")
-	}
 	a.Hash = "modified"
-	if _, err = Generate(map[string]*Contract{"lookup": a}); err == nil {
+	if _, err = Generate("lookup", "lookup", a); err == nil {
 		t.Fatal("invalid pin accepted")
 	}
 }

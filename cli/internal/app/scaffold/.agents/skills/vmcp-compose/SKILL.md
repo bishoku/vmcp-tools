@@ -10,7 +10,7 @@ All shell examples run at the plugin root. Substitute discovered names.
 
 ## Establish the contract
 
-1. List pins with `vmcp-tools composite-rest dependency list`. Inspect selected aliases, existing handlers, tests and `mock.json`. Check
+1. List pins with `vmcp-tools composite-rest dependency list`. Inspect selected aliases, existing handlers, tests and tool testdata. Check
    `vmcp-tools version` and command help for installed capabilities. Preserve
    the project's SDK pin and unrelated tools. Reuse an existing handler when appropriate.
 2. Extract the requested input, exact output shape and example values. For
@@ -49,7 +49,7 @@ vmcp-tools composite-rest dependency inspect repository --input-only
 ```
 
 Choose only the commands needed. One argument to inspect reads a pinned alias
-offline. Two inspect the live SDK shape. Prefer these over dumping vmcp.json or
+offline. Two inspect the live SDK shape. Prefer these over dumping contracts or
 the whole catalog. Use literal array paths such as 'issues[].fields.assignee'.
 A question mark means optional. Ellipses and partial warnings indicate omitted
 information. Expand a path or use -o json without display filters for exact
@@ -78,35 +78,18 @@ For each selected operation bind a short logical alias. Reuse compatible aliases
 and repeat `--tool` when several tools share a dependency.
 
 ```sh
+vmcp-tools composite-rest status
 vmcp-tools composite-rest tool add overview
 vmcp-tools composite-rest dependency add repository --upstream bitbucket --operation getRepository --tool overview
 vmcp-tools composite-rest generate
 vmcp-tools composite-rest tool describe overview
 ```
 
-Read `generated_dependencies.go` for exact helper and field names. Keep
-`tool_<name>_handler.go` and its generated handler signature. Implement the
-body and define local input/output types. Put the public description in
-`// @description ...`. Use exported fields, explicit JSON tags and optional
-`description` tags. Model absence deliberately. Preserve meaningful zeroes
-and return initialized slices where the contract requires empty arrays.
-Inspect generated schemas for unsupported unions, nulls and dynamic maps.
-Decode raw dependency values into checked local types when needed.
+Set the public description and all possible dependency names in vmcp.yaml.
+Implement Handle in internal/tools/<package>. Use the module path from go.mod
+when importing internal/gen/dependencies/<alias>. Shared domain packages can
+live under internal. Keep each tool independent. Replace the starter scenario
+in its testdata directory. Regenerate and inspect the public schema after edits.
+Bound loops and pagination. Confirm truncation and partial failure semantics.
 
-- Use generated `Call...` helpers for sequential work. Pass only required
-  values into subsequent requests. Use `c.Parallel(Request...(..., &out), ...)`
-  for independent calls with separate destinations. A batch can fail as a unit.
-  Use separate calls when independent error handling is required.
-- Declare every possible dependency, including skipped branches. Explicit
-  `--tool` associations cover generated helpers. For manual indirect calls
-  use `// @depends alias1 alias2` and check the final manifest.
-- Bound loops, pages and fan-out against deployment limits. Define truncation
-  behavior with the user when completeness matters. Propagate useful errors
-  without copying sensitive payloads. Avoid returning invented zero counts.
-- WASM instances are reused. Keep request state local. Use SDK calls for all
-  upstream access. Avoid mutable globals, init functions, goroutines, unsafe
-  code, direct network access and custom host imports.
-- The CLI owns `plugin.json`, `generated_wasip1.go`, `generated_dependencies.go`
-  and the binding snapshots in `vmcp.json`. Run generation after source edits.
-
-Continue with [verification](../vmcp-verify/SKILL.md).
+Continue with [implementation](../vmcp-sdk/SKILL.md) and [verification](../vmcp-verify/SKILL.md).

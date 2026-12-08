@@ -7,8 +7,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/management"
-	"github.com/bishoku/vmcp-tools/cli/internal/schemafmt"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/management"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/schemafmt"
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 )

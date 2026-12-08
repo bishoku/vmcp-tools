@@ -56,7 +56,7 @@ jobs:
         working-directory: cli
         run: VMCP_TEST_TINYGO=1 go test -race -count=1 ./...
       - name: Rehearse installation without a local SDK replacement
-        run: scripts/test-install.sh v1.4.0
+        run: scripts/test-install.sh v2.0.0
       - name: Rehearse public CLI packaging without release permissions
         if: github.event_name == 'workflow_dispatch' && inputs.rehearse_tag != ''
         env:

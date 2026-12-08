@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/console"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/console"
 )
 
 func TestExplainDiscovery(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/management"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/management"
 	"github.com/spf13/cobra"
 )
 

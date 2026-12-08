@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/console"
-	"github.com/bishoku/vmcp-tools/cli/internal/management"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/console"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/management"
 	"github.com/spf13/cobra"
 )
 

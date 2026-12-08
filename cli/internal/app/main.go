@@ -63,7 +63,7 @@ func build(compiler string, pack bool, output string) error {
 	}
 	defer os.RemoveAll(dir)
 	wasm := filepath.Join(dir, "guest.wasm")
-	args := []string{"-o", wasm, "."}
+	args := []string{"-o", wasm, target()}
 	if compiler == "tinygo" {
 		args = append([]string{"-no-debug"}, args...)
 	} else {
@@ -97,7 +97,7 @@ func build(compiler string, pack bool, output string) error {
 	if err = validate(p); err != nil {
 		return err
 	}
-	return os.WriteFile(output, b, 0644)
+	return replaceGenerated(output, b)
 }
 
 func validate(p contract.Package) error {
@@ -132,7 +132,7 @@ func compileChecked(ctx context.Context, r wazero.Runtime, p contract.Package) (
 
 func readManifest() (contract.Manifest, error) {
 	var m contract.Manifest
-	b, err := os.ReadFile("plugin.json")
+	b, err := os.ReadFile(artifact("plugin.json"))
 	if err != nil {
 		return m, err
 	}
@@ -147,7 +147,7 @@ func readManifest() (contract.Manifest, error) {
 	}
 	for _, tool := range m.Tools {
 		if len(tool.Dependencies) == 0 {
-			return m, fmt.Errorf("tool %s needs a dependency: use a literal SDK call or declare @depends on the handler", tool.Name)
+			return m, fmt.Errorf("tool %s needs a dependency: declare it in vmcp.yaml", tool.Name)
 		}
 	}
 	if err := contract.ValidateManifest(contract.Package{Manifest: m}); err != nil {

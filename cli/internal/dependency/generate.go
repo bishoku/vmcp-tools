@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"go/format"
 	"regexp"
-	"sort"
+
 	"strconv"
 	"strings"
 )
@@ -101,57 +101,46 @@ func (g *generator) object(name string, m, props map[string]any, depth int) (str
 	return name, nil
 }
 
-func Generate(pins map[string]*Contract) ([]byte, error) {
-	if len(pins) == 0 {
-		return nil, nil
-	}
-	var names []string
-	for n := range pins {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+func Generate(pkg, n string, p *Contract) ([]byte, error) {
 	g := generator{used: map[string]bool{}}
 	var functions strings.Builder
-	for _, n := range names {
-		p := pins[n]
-		check, err := Pin(p.Input, p.Output)
-		if err != nil || check.Hash != p.Hash {
-			return nil, fmt.Errorf("%s contract checksum mismatch, restore or sync", n)
+	check, err := Pin(p.Input, p.Output)
+	if err != nil || check.Hash != p.Hash {
+		return nil, fmt.Errorf("%s contract checksum mismatch, restore or sync", n)
+	}
+
+	for _, suffix := range []string{"Input", "Output"} {
+		name := suffix
+		raw := p.Input
+		if suffix == "Output" {
+			raw = p.Output
 		}
-		id := Identifier(n)
-		for _, suffix := range []string{"Input", "Output"} {
-			name := id + suffix
-			raw := p.Input
-			if suffix == "Output" {
-				raw = p.Output
-			}
-			v, _ := Decode(raw)
-			t, err := g.model(name, v, 0)
-			if err != nil {
-				return nil, err
-			}
-			if t != name {
-				if g.used[name] {
-					return nil, fmt.Errorf("generated type collision %s", name)
-				}
-				g.used[name] = true
-				fmt.Fprintf(&g.types, "type %s = %s\n", name, t)
-			}
+		v, _ := Decode(raw)
+		t, err := g.model(name, v, 0)
+		if err != nil {
+			return nil, err
 		}
-		fmt.Fprintf(&functions, `
-func Call%[1]s(c sdk.Context,input %[1]sInput)(out %[1]sOutput,err error){
- err=c.Call(%[2]q,input,&out)
+		if t != name {
+			if g.used[name] {
+				return nil, fmt.Errorf("generated type collision %s", name)
+			}
+			g.used[name] = true
+			fmt.Fprintf(&g.types, "type %s = %s\n", name, t)
+		}
+	}
+	fmt.Fprintf(&functions, `
+func Call(c sdk.Context,input Input)(out Output,err error){
+ err=c.Call(%[1]q,input,&out)
  return
 }
 
-func Request%[1]s(input %[1]sInput,out *%[1]sOutput)sdk.Request{
- return sdk.Request{Name:%[2]q,Args:input,Into:out}
+func Request(input Input,out *Output)sdk.Request{
+ return sdk.Request{Name:%[1]q,Args:input,Into:out}
 }
-`, id, n)
-	}
+`, n)
 	imports := "import \"github.com/bishoku/vmcp-tools/sdk\"\n"
 	if g.raw {
 		imports += "import \"encoding/json\"\n"
 	}
-	return format.Source([]byte(Header + "package main\n" + imports + g.types.String() + functions.String()))
+	return format.Source([]byte(Header + "package " + pkg + "\n" + imports + g.types.String() + functions.String()))
 }
