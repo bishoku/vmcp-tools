@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$TAG" =~ ^cli/v1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+[[ "$TAG" =~ ^cli/v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
 [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
 check_tag() {
   test "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" = "$EXPECTED_SHA"

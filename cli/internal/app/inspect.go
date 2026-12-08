@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/console"
-	"github.com/bishoku/vmcp-tools/cli/internal/dependency"
-	"github.com/bishoku/vmcp-tools/cli/internal/management"
-	"github.com/bishoku/vmcp-tools/cli/internal/schemafmt"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/console"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/dependency"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/management"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/schemafmt"
 	"github.com/spf13/cobra"
 )
 

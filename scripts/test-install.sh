@@ -3,11 +3,11 @@
 # into the developer's Go module cache.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=${1:?provide a release version such as v1.0.0}
-[[ $version =~ ^v1\.[0-9]+\.[0-9]+$ ]] || exit 2
+version=${1:?provide a release version such as v2.0.0}
+[[ $version =~ ^v2\.[0-9]+\.[0-9]+$ ]] || exit 2
 smoke="$PWD/scripts/smoke-plugin.sh"
 cd cli
-module=github.com/bishoku/vmcp-tools/cli
+module=github.com/bishoku/vmcp-tools/cli/v2
 tmp=$(mktemp -d)
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 proxy="$tmp/proxy/$module/@v"

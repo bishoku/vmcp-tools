@@ -23,7 +23,7 @@ class ReleaseTest(unittest.TestCase):
         self.remote.mkdir()
         for system in ("darwin", "linux"):
             for arch in ("amd64", "arm64"):
-                (self.dist / f"vmcp-tools_v1.0.0_{system}_{arch}.tar.gz").write_text(system + arch)
+                (self.dist / f"vmcp-tools_v2.0.0_{system}_{arch}.tar.gz").write_text(system + arch)
         sums = subprocess.check_output(["sha256sum", *sorted(p.name for p in self.dist.iterdir())], cwd=self.dist)
         (self.dist / "SHA256SUMS").write_bytes(sums)
         (self.dist / "SHA256SUMS.sigstore.json").write_text("valid")
@@ -52,7 +52,7 @@ test "$(cat "$3")" = valid
 
     def publish(self, **changes):
         env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
-                   EXPECTED_SHA="a" * 40, TAG="cli/v1.0.0", GH_REPO="bishoku/vmcp-tools")
+                   EXPECTED_SHA="a" * 40, TAG="cli/v2.0.0", GH_REPO="bishoku/vmcp-tools")
         env.update(changes)
         return subprocess.run(["bash", HERE / "publish-cli.sh"], cwd=self.root, env=env,
                               capture_output=True, text=True)
@@ -65,7 +65,7 @@ test "$(cat "$3")" = valid
             self.assertEqual(len(list(self.remote.iterdir())), 6)
 
     def test_conflicting_archive(self):
-        path = self.remote / "vmcp-tools_v1.0.0_darwin_amd64.tar.gz"
+        path = self.remote / "vmcp-tools_v2.0.0_darwin_amd64.tar.gz"
         path.write_text("different")
         self.assertNotEqual(self.publish().returncode, 0)
         self.assertEqual(path.read_text(), "different")

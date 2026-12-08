@@ -5,12 +5,31 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/dependency"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/dependency"
 	"github.com/spf13/cobra"
 )
 
-const helpersFile = "generated_dependencies.go"
+// Reject linked output directories before mutating generated files or archives.
+func localDestination(path string) error {
+	if !filepath.IsLocal(path) {
+		return fmt.Errorf("expected project-relative path %s", path)
+	}
+	for current := filepath.Clean(path); current != "."; current = filepath.Dir(current) {
+		info, err := os.Lstat(current)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("linked output path %s", current)
+		}
+	}
+	return nil
+}
 
 type projectFile struct {
 	name string
@@ -21,6 +40,9 @@ func (f projectFile) write() error {
 	if f.data == nil {
 		return os.Remove(f.name)
 	}
+	if err := os.MkdirAll(filepath.Dir(f.name), 0755); err != nil {
+		return err
+	}
 	return replaceGenerated(f.name, f.data)
 }
 
@@ -28,6 +50,9 @@ func (f projectFile) write() error {
 func commitFiles(files []projectFile) error {
 	var before, after []projectFile
 	for _, f := range files {
+		if err := localDestination(f.name); err != nil {
+			return err
+		}
 		info, err := os.Lstat(f.name)
 		var old []byte
 		if err == nil {
@@ -38,7 +63,7 @@ func commitFiles(files []projectFile) error {
 			if err != nil {
 				return err
 			}
-			if f.name == helpersFile && !bytes.HasPrefix(old, []byte(dependency.Header)) {
+			if filepath.Ext(f.name) == ".go" && !bytes.HasPrefix(old, []byte(dependency.Header)) {
 				return fmt.Errorf("refusing to replace hand-written %s", f.name)
 			}
 		} else if !os.IsNotExist(err) {
@@ -88,6 +113,16 @@ func serializeProjectWrites(group *cobra.Command) {
 				return fmt.Errorf("lock project: %w", err)
 			}
 			defer unlock()
+			if cmd.Name() == "build" || cmd.Name() == "publish" {
+				for _, name := range []string{"plugin.vmcp", "plugin.wasm"} {
+					if err := localDestination(artifact(name)); err != nil {
+						return err
+					}
+					if err := os.Remove(artifact(name)); err != nil && !os.IsNotExist(err) {
+						return err
+					}
+				}
+			}
 			return action(cmd, args)
 		}
 	}

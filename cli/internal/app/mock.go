@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+
 	"reflect"
 	"slices"
 	"time"
@@ -60,17 +60,13 @@ func (s *scenario) batch(ctx context.Context, calls []contract.Call) ([]json.Raw
 	return replies, nil
 }
 
-func mockFile(file, fixture string) error {
+func mockFile(file, fixture, tool, filter string) error {
 	p, err := readArtifact(file)
 	if err != nil {
 		return err
 	}
-	b, err := os.ReadFile(fixture)
+	cases, err := scenarios(fixture, tool, filter)
 	if err != nil {
-		return err
-	}
-	var cases []scenario
-	if err = contract.Decode(b, &cases); err != nil {
 		return err
 	}
 	if len(cases) == 0 {

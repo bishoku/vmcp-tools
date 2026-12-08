@@ -104,8 +104,8 @@ func TestManagementProject(t *testing.T) {
 	server.Close()
 	dep("inspect", "customer", "--find-field", "age")
 	dep("inspect", "customer", "-o", "json")
-	if !strings.Contains(strings.Join(strings.Fields(read(helpersFile)), " "), "Age *int64") {
-		t.Fatal(read(helpersFile))
+	if !strings.Contains(strings.Join(strings.Fields(read(helper("customer"))), " "), "Age *int64") {
+		t.Fatal(read(helper("customer")))
 	}
 	write := func(name, data string) {
 		t.Helper()
@@ -113,13 +113,14 @@ func TestManagementProject(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(toolFile("overview"), `package main
+	write(toolFile("overview"), `package overview
+import "example.org/sample/internal/gen/dependencies/customer"
 import "github.com/bishoku/vmcp-tools/sdk"
 type Input struct { ID string `+"\x60json:\"id\"\x60"+` }
 type Output struct { Name string `+"\x60json:\"name\"\x60"+` }
 // @description Look up a customer.
-func handle_overview(c sdk.Context,in Input)(Output,error){
- result,err:=CallCustomer(c,CustomerInput{ID:in.ID})
+func Handle(c sdk.Context,in Input)(Output,error){
+ result,err:=customer.Call(c,customer.Input{ID:in.ID})
  return Output{Name:result.Name},err
 }`)
 	m, _, err := generate()
@@ -127,15 +128,21 @@ func handle_overview(c sdk.Context,in Input)(Output,error){
 		t.Fatal(m, err)
 	}
 	if os.Getenv("VMCP_TEST_TINYGO") == "1" {
-		write("mock.json", `[{"tool":"overview","name":"projected","input":{"id":"42"},"batches":[[{"name":"customer","args":{"id":"42"},"reply":{"name":"Ada"}}]],"want":{"name":"Ada"}}]`)
+		write("internal/tools/overview/testdata/success.json", `[{"tool":"overview","name":"projected","input":{"id":"42"},"batches":[[{"name":"customer","args":{"id":"42"},"reply":{"name":"Ada"}}]],"want":{"name":"Ada"}}]`)
 		if err := command(exec.Command("go", "mod", "tidy")); err != nil {
 			t.Fatal(err)
 		}
 		verifyPublish(t)
-		cr("mock", "--package", "plugin.vmcp")
+		cr("build", "--emit-wasm")
+		cr("validate")
+		cr("mock", "--package", "dist/plugin.vmcp", "--tool", "overview", "--scenario", "projected")
 	}
+	if Run([]string{"composite-rest", "dependency", "remove", "customer"}) == nil {
+		t.Fatal("removed used binding")
+	}
+	cr("tool", "remove", "overview")
 	dep("remove", "customer")
-	if _, err := os.Stat(helpersFile); !os.IsNotExist(err) {
+	if _, err := os.Stat(helper("customer")); !os.IsNotExist(err) {
 		t.Fatal("stale helpers")
 	}
 }

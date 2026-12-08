@@ -1,6 +1,6 @@
 # Developing this vMCP Composite REST plugin
 
-Work from the directory containing `vmcp.json`. Respond in the user's language.
+Work from the directory containing `vmcp.yaml`. Respond in the user's language.
 For a request such as “combine Bitbucket, Sonar and Jira into a repository
 overview”, carry the work through implementation and local verification.
 
@@ -11,6 +11,12 @@ Read the relevant project skills directly if your agent does not load them autom
 - [Test and deliver a plugin](.agents/skills/vmcp-verify/SKILL.md) covers contract drift, mocks, WASM validation and authorized publication.
 
 Use compact CLI summaries first. Inspect only relevant fields. Treat ellipses as omitted information. Use explicit JSON for exact constraints and automation.
+
+Run `vmcp-tools composite-rest status`. Edit tool packages under internal/tools,
+their tests and testdata, shared domain packages and vmcp.yaml. Set descriptions
+and all possible dependency aliases on the tool in YAML. Use the CLI for
+contracts, internal/gen, cmd/plugin and dist. Commit contracts and generated Go.
+Run generate, then generate --check. Keep dist out of Git.
 
 Start with the requested input and output, existing handlers and pinned contracts.
 Look up missing operation details before asking questions. Ask together about

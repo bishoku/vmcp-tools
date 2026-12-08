@@ -3,12 +3,13 @@ package app
 import (
 	"errors"
 	"fmt"
+	"go.yaml.in/yaml/v3"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/console"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/console"
 	"github.com/spf13/cobra"
 )
 
@@ -36,6 +37,7 @@ func execute(args []string, prepare func() error) error {
 	composite := newCompositeCommand(prepare)
 	composite.AddCommand(dependencyCommands(options), publishCommand(options, prepare))
 	serializeProjectWrites(composite)
+	withinProject(composite)
 	root.AddCommand(composite, &cobra.Command{Use: "version", Short: "Print CLI and plugin ABI versions", Args: cobra.NoArgs, Run: func(c *cobra.Command, _ []string) { fmt.Fprintln(c.OutOrStdout(), root.Name(), root.Version) }})
 	root.SetArgs(args)
 	return root.Execute()
@@ -45,21 +47,42 @@ func newCompositeCommand(prepare func() error) *cobra.Command {
 	group := &cobra.Command{Use: "composite-rest", Short: "Develop a Composite REST plugin"}
 	group.AddCommand(
 		&cobra.Command{Use: "initialize [module [directory]]", Short: "Create an empty Go plugin project", Args: cobra.MaximumNArgs(2), RunE: func(_ *cobra.Command, a []string) error { return initialize(a) }},
-		&cobra.Command{Use: "generate", Short: "Refresh plugin.json and WASI exports from Go source", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error { return syncManaged() }},
-		&cobra.Command{Use: "test", Short: "Refresh generated files and run native Go tests", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
+		generationCommand(), statusCommand(),
+		&cobra.Command{Use: "test", Short: "Refresh generated files and run native Go tests", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 			if e := prepare(); e != nil {
 				return e
 			}
-			return command(exec.Command("go", "test", "./..."))
+			pattern := "./..."
+			tool, _ := c.Flags().GetString("tool")
+			if tool != "" {
+				p, e := loadProject()
+				if e != nil {
+					return e
+				}
+				if _, ok := p.Tools[tool]; !ok {
+					return fmt.Errorf("unknown tool %s", tool)
+				}
+				pattern = "./" + p.dir(tool)
+			}
+			return command(exec.Command("go", "test", pattern))
 		}},
-		&cobra.Command{Use: "validate FILE", Short: "Verify a compiled plugin package", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-			p, e := readArtifact(a[0])
+		&cobra.Command{Use: "validate [FILE]", Short: "Verify a compiled plugin package", Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+			file := artifact("plugin.vmcp")
+			if len(a) > 0 {
+				file = a[0]
+			}
+			p, e := readArtifact(file)
 			if e != nil {
 				return e
 			}
 			return validate(p)
 		}},
 		agentCommands(), newToolCommand(), newCheckCommand(prepare), newBuildCommand(prepare), newMockCommand(prepare))
+	for _, cmd := range group.Commands() {
+		if cmd.Name() == "test" {
+			cmd.Flags().String("tool", "", "test one tool package")
+		}
+	}
 	return group
 }
 
@@ -68,15 +91,13 @@ func newToolCommand() *cobra.Command {
 	group.AddCommand(
 		namedTool("add", "Create a typed handler stub", addTool),
 		namedTool("remove", "Archive the handler and remove its export", removeTool),
-		namedTool("describe", "Print schemas, dependencies and local bindings as JSON", describeTool),
-		&cobra.Command{Use: "list", Short: "List tool names", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-			m, _, err := generate()
+		describeCommand(),
+		&cobra.Command{Use: "list", Short: "List tools, packages and dependencies", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+			p, err := loadProject()
 			if err != nil {
 				return err
 			}
-			for _, tool := range m.Tools {
-				fmt.Fprintln(c.OutOrStdout(), tool.Name)
-			}
+			listTools(c, p)
 			return nil
 		}})
 	return group
@@ -112,19 +133,31 @@ func newCheckCommand(prepare func() error) *cobra.Command {
 }
 
 func newBuildCommand(prepare func() error) *cobra.Command {
-	var raw bool
+	var raw, emit bool
 	c := sourceCommand("build", "Compile and validate plugin.vmcp", prepare, func(compiler string) error {
 		if raw && compiler != "go" {
 			return errors.New("--raw applies only to the Go linker")
 		}
-		return build(compiler, !raw, "plugin.vmcp")
+		file := artifact("plugin.vmcp")
+		if err := build(compiler, !raw, file); err != nil {
+			return err
+		}
+		if emit {
+			pkg, err := readArtifact(file)
+			if err != nil {
+				return err
+			}
+			return replaceGenerated(artifact("plugin.wasm"), pkg.WASM)
+		}
+		return nil
 	})
+	c.Flags().BoolVar(&emit, "emit-wasm", false, "also write plugin.wasm")
 	c.Flags().BoolVar(&raw, "raw", false, "Preserve standard Go linker output")
 	return c
 }
 
 func newMockCommand(prepare func() error) *cobra.Command {
-	var fixture, artifact string
+	var fixture, artifact, tool, scenarioName string
 	c := sourceCommand("mock", "Run fixture scenarios against source or a package", prepare, func(compiler string) error {
 		dir, e := os.MkdirTemp("", "vmcp-mock-*")
 		if e != nil {
@@ -135,9 +168,11 @@ func newMockCommand(prepare func() error) *cobra.Command {
 		if e := build(compiler, true, file); e != nil {
 			return e
 		}
-		return mockFile(file, fixture)
+		return mockFile(file, fixture, tool, scenarioName)
 	})
-	c.Flags().StringVar(&fixture, "fixtures", "mock.json", "Scenario file")
+	c.Flags().StringVar(&fixture, "fixtures", "", "explicit scenario file")
+	c.Flags().StringVar(&tool, "tool", "", "select one tool")
+	c.Flags().StringVar(&scenarioName, "scenario", "", "select a scenario by name")
 	c.Flags().StringVar(&artifact, "package", "", "Use a compiled package without building")
 	source := c.RunE
 	c.RunE = func(c *cobra.Command, a []string) error {
@@ -145,7 +180,7 @@ func newMockCommand(prepare func() error) *cobra.Command {
 			if c.Flags().Changed("compiler") {
 				return errors.New("cannot select compiler for an existing package")
 			}
-			return mockFile(artifact, fixture)
+			return mockFile(artifact, fixture, tool, scenarioName)
 		}
 		return source(c, a)
 	}
@@ -172,9 +207,14 @@ func namedTool(name, summary string, action func(string) error) *cobra.Command {
 func completeTool(c *cobra.Command, args []string, prefix string) ([]string, cobra.ShellCompDirective) {
 	var names []string
 	if len(args) == 0 && c.Name() != "add" {
-		files, _ := filepath.Glob("tool_*_handler.go")
-		for _, file := range files {
-			name := strings.TrimSuffix(strings.TrimPrefix(file, "tool_"), "_handler.go")
+		cwd, _ := os.Getwd()
+		root, _ := projectRoot(cwd)
+		raw, _ := os.ReadFile(filepath.Join(root, config))
+		var p project
+		if yaml.Unmarshal(raw, &p) != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		for name := range p.Tools {
 			if strings.HasPrefix(name, prefix) {
 				names = append(names, name)
 			}

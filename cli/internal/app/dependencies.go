@@ -4,15 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+
 	"slices"
 	"sort"
 	"strings"
 
-	"github.com/bishoku/vmcp-tools/cli/internal/console"
-	"github.com/bishoku/vmcp-tools/cli/internal/dependency"
-	"github.com/bishoku/vmcp-tools/cli/internal/management"
-	"github.com/bishoku/vmcp-tools/internal/contract"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/console"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/dependency"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/management"
+
 	"github.com/spf13/cobra"
 )
 
@@ -88,21 +88,6 @@ func (d *catalog) resolve(ctx context.Context, b binding) (*dependency.Contract,
 		}
 	}
 	return nil, errors.New("missing operation in upstream tool catalog")
-}
-
-func loadProject() (project, error) {
-	var p project
-	b, err := os.ReadFile(config)
-	if err != nil {
-		return p, err
-	}
-	if err = contract.Decode(b, &p); err != nil {
-		return p, err
-	}
-	if !valid.MatchString(p.Name) || p.Version == "" || p.Bindings == nil {
-		return p, errors.New("invalid vmcp.json")
-	}
-	return p, nil
 }
 
 func bindingNames(p project) []string {
@@ -222,8 +207,12 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 			if _, ok := p.Bindings[a[0]]; !ok {
 				return errors.New("unknown binding")
 			}
+			if len(p.Bindings[a[0]].Tools) > 0 {
+				return fmt.Errorf("dependency used by %v. Remove its tool mappings first", p.Bindings[a[0]].Tools)
+			}
+
 			delete(p.Bindings, a[0])
-			return saveProject(p)
+			return removeBinding(p, a[0])
 		}},
 		&cobra.Command{Use: "mock NAME", Short: "Print an editable mock batch entry", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 			p, err := loadProject()

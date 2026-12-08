@@ -16,7 +16,7 @@ with gateway maintainers.
 ## CLI
 
 Update cli/release-notes and rehearse scripts/test-install.sh with the bare
-version. Publish a GitHub release tagged cli/vX.Y.Z from verified main.
+version (for example v2.0.0). The module path ends in cli/v2. Publish a GitHub release tagged cli/v2.Y.Z from verified main.
 The release workflow builds the public CLI submodule, signs SHA256SUMS and
 checks downloaded assets. For recovery dispatch release.yml on main using
 the full tag. Retry failed jobs to reuse artifacts. Never overwrite conflicts.

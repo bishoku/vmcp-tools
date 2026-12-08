@@ -1,9 +1,7 @@
 # Discover upstreams and build with REST contracts
 
-Install CLI v1.4.0 with
-`go install github.com/bishoku/vmcp-tools/cli/cmd/vmcp-tools@v1.4.0`. From the repository root, build locally with
-`(cd cli && GOWORK=off go install ./cmd/vmcp-tools)`. Put the Go bin directory
-on PATH. Management queries work without Go or TinyGo once installed.
+Build CLI v2 from the repository root with `go install ./cli/cmd/vmcp-tools`.
+See the [migration guide](MIGRATION.md) for v1 projects.
 
 ## Connect
 
@@ -155,9 +153,12 @@ For an operation taking a required string `id` and returning a required string
 `account`, replace the generated overview handler with the following example.
 
 ```go
-package main
+package overview
 
-import "github.com/bishoku/vmcp-tools/sdk"
+import (
+    "github.com/bishoku/vmcp-tools/sdk"
+    "example.org/summary/internal/gen/dependencies/customer"
+)
 
 type Input struct {
     ID string `json:"id"`
@@ -166,20 +167,19 @@ type Output struct {
     Account string `json:"account"`
 }
 
-// @description Find the billing account for a customer.
-func handle_overview(c sdk.Context, in Input) (Output, error) {
-    customer, err := CallCustomer(c, CustomerInput{ID: in.ID})
-    return Output{Account: customer.Account}, err
+func Handle(c sdk.Context, in Input) (Output, error) {
+    reply, err := customer.Call(c, customer.Input{ID: in.ID})
+    return Output{Account: reply.Account}, err
 }
 ```
 
-For parallel calls use `RequestCustomer(input, &out)` with `c.Parallel`.
-The generator merges the explicitly selected tools with handler declarations.
+For parallel calls use `customer.Request(input, &out)` with `c.Parallel`.
+Set the tool description and logical aliases in vmcp.yaml.
 Declare every conditional dependency. Review `composite-rest tool describe overview`.
 
 `dependency mock customer` prints one editable batch entry. Adapt placeholder
 values to constraints, call order and expected output. For this example save
-the following as `mock.json`.
+the following as `internal/tools/overview/testdata/success.json`.
 
 ```json
 [{"name":"found","tool":"overview","input":{"id":"42"},"batches":[[{"name":"customer","args":{"id":"42"},"reply":{"account":"A"}}]],"want":{"account":"A"}}]
@@ -189,7 +189,7 @@ the following as `mock.json`.
 vmcp-tools composite-rest generate
 vmcp-tools composite-rest test
 vmcp-tools composite-rest build
-vmcp-tools composite-rest mock --package plugin.vmcp
+vmcp-tools composite-rest mock --package dist/plugin.vmcp
 ```
 
 ## Diagnose missing operations
@@ -217,7 +217,7 @@ active context and identity with `config current-context` and `auth status`.
 
 ## Review and refresh
 
-Commit `vmcp.json` and the generated Go files alongside the handler. Each
+Commit `vmcp.yaml`, `contracts/` and the generated Go files alongside the handler. Each
 binding stores the source names, tool associations, effective input, unwrapped
 projected result schema and a local SHA-256 checksum. Review schemas for
 sensitive descriptions, defaults and examples before sharing them. The CLI
@@ -236,12 +236,11 @@ input or newly optional output can break consumers. Other changes require
 review too, including enum, range and composition constraints. `--check` exits
 unsuccessfully on drift or lookup failure. Sync replaces the selected snapshots
 (all by default) after resolution. Review the Git diff and rerun mocks.
-Remove drops the local binding. Update any handler references yourself.
-
-Older name-only bindings can be imported with sync. Add with `--tool` to record
-an explicit association. Existing literal calls and `@depends` declarations
-continue to work. Hand-authored projects without `vmcp.json` retain their
-manual build path. Upload and map logical names in the gateway as before.
+Before removal, delete the alias from each tool's dependencies in vmcp.yaml
+and update handler imports. Then run dependency remove to delete its contract
+and generated client. Keep bindings for all conditional branches. A manual
+sdk.Context call can use a logical alias declared on the tool without a local
+pin. Upload and map all logical names in the gateway.
 
 Objects generate fields for declared properties. Optional fields use pointers,
 integers use int64 and numbers use float64. Arrays preserve nesting. Unions
@@ -255,7 +254,7 @@ checks routing, security and provider configuration.
 
 Run from a managed or hand-authored plugin directory with an authenticated
 management context. The v3 upload endpoint requires platform administrator
-access. Check the version in `vmcp.json` (managed) or `plugin.json` (manual).
+access. Check the version in `vmcp.yaml` (managed) or `plugin.json` (manual).
 
 ```sh
 vmcp-tools composite-rest publish --context dev
@@ -263,7 +262,7 @@ vmcp-tools composite-rest publish --context dev
 
 Enter an HTTPS source repository URL, visibility (`team` or `tenant`) and,
 for team visibility, the team slug. The CLI builds and validates a fresh
-`plugin.vmcp` with TinyGo by default. Use `--compiler go` for standard Go.
+`dist/plugin.vmcp` for managed projects with TinyGo by default. Use `--compiler go` for standard Go.
 Review the server, plugin version, repository and visibility before confirming.
 The built package stays available locally if you cancel the upload.
 

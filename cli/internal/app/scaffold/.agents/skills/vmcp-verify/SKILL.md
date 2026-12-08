@@ -1,11 +1,11 @@
 ---
 name: vmcp-verify
-description: Test, debug, package or explicitly publish a vMCP Composite REST plugin. Use after editing handlers or dependencies, when reviewing schema drift, writing mock.json, or diagnosing TinyGo and gateway compatibility.
+description: Test, debug, package or explicitly publish a vMCP Composite REST plugin. Use after editing handlers or dependencies, when reviewing schema drift, writing tool fixtures, or diagnosing TinyGo and gateway compatibility.
 ---
 
 # Verify and deliver a Composite REST plugin
 
-Run from the directory containing `vmcp.json`. Inspect local changes first.
+Run from the directory containing `vmcp.yaml`. Inspect local changes first.
 Preserve existing scenarios and the project's SDK version. Use the
 [composition skill](../vmcp-compose/SKILL.md) when operations or mappings need changes.
 
@@ -37,7 +37,7 @@ repeated calls with different inputs where relevant.
 
 Use `vmcp-tools composite-rest dependency mock ALIAS` for a draft batch entry.
 Replace placeholders with synthetic values that satisfy the actual contract.
-Each `mock.json` scenario has `tool`, `name`, `input`, `batches` and `want`.
+Replace the starter in internal/tools/<package>/testdata/success.json. Each JSON file has name, input, batches and want. The directory identifies the tool.
 Separate sequential calls into successive batches. Put parallel calls in
 one batch in submission order. Use logical aliases and projected replies.
 Set `want` to the handler's JSON value before the gateway adds its MCP wrapper.
@@ -50,11 +50,12 @@ toolchains are available, these checks can run offline. Stop on failure and
 fix the cause before using the artifact. An older package may still exist.
 
 ```sh
+vmcp-tools composite-rest generate --check
 vmcp-tools composite-rest test
 vmcp-tools composite-rest check
 vmcp-tools composite-rest build
-vmcp-tools composite-rest validate plugin.vmcp
-vmcp-tools composite-rest mock --package plugin.vmcp
+vmcp-tools composite-rest validate
+vmcp-tools composite-rest mock --package dist/plugin.vmcp
 ```
 
 If TinyGo fails, report the failing dependency or toolchain. The explicit
@@ -66,7 +67,7 @@ mock execution and any live gateway verification in the handoff.
 
 Confirm the intended context, HTTPS repository URL, visibility, team if applicable,
 and plugin version. Reuse explicit user choices. Resolve missing release details
-before uploading. Managed versions live in `vmcp.json`. Use a fresh version
+before uploading. Managed versions live in `vmcp.yaml`. Use a fresh version
 when replacing a published package. Keep credentials in the management context.
 
 ```sh
@@ -84,3 +85,8 @@ and logical dependency to its intended upstream and original operation. The
 operator still selects the catalog version, binds dependencies, enables the
 composite upstream and exposes tools through a virtual server. State which
 steps and tests remain, including any missing permissions or unresolved inputs.
+
+
+See [native test selection](references/native-tests.md) and
+[WASM mock selection](references/wasm-mocks.md). Run the full suite at the
+project root before delivery. Commit generated Go and contracts together.

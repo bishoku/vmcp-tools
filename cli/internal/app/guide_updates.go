@@ -19,6 +19,17 @@ var previousGuides = map[string]string{
 	"CLAUDE.md":                                                     "be5ea9b91615855e0b47fc8fa11ea3355254a8550576a0778656f8f2ae9e1c9a",
 }
 
+var v14Guides = map[string]string{
+	".agents/skills/vmcp-compose/SKILL.md":                          "fa048fc74d0cbeaeb0b5e131ddc77b3c5deab45955c7c7ebf7e83f0fc50c427d",
+	".agents/skills/vmcp-compose/references/repository-overview.md": "f2fb839c7e032bdc60398fabf22c79c600f7d4dd93eb37bfaf17d4f610865659",
+	".agents/skills/vmcp-sdk/SKILL.md":                              "bf8c90d4557db904cdc595eaff740043143488816a779c46a7689e8da6c10af1",
+	".agents/skills/vmcp-verify/SKILL.md":                           "04bd81c8c75c4af4fb96553e0fe3905a410cf28ce9b7e667930358643d136931",
+	".github/copilot-instructions.md":                               "8a6f194646e92a3e8a28c9fc1bca3bb4d040a67a34cf36ab02643a90052467cb",
+	"AGENT.md":                                                      "23d53ad7ae341799688250572de86d8d01a5dcb5a3491e71e7e341a79d21d775",
+	"AGENTS.md":                                                     "60be5f794a5f6a1a97115c85f98ddd52696f7f619f9d9885cbece650e4b54a4c",
+	"CLAUDE.md":                                                     "0100852995f4ae7eeda3149b06b1725178e5dc5cc3a8ac24e8a4c7519b669918",
+}
+
 func replaceGuide(root *os.Root, file string, data []byte) error {
 	old, err := root.ReadFile(file)
 	if err != nil {
@@ -48,5 +59,6 @@ func replaceGuide(root *os.Root, file string, data []byte) error {
 	return root.Rename(tmp, file)
 }
 func knownGuide(file string, data []byte) bool {
-	return previousGuides[file] == fmt.Sprintf("%x", sha256.Sum256(data))
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	return previousGuides[file] == digest || v14Guides[file] == digest
 }

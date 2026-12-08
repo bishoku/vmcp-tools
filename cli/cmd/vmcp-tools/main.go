@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/bishoku/vmcp-tools/cli/internal/app"
+	"github.com/bishoku/vmcp-tools/cli/v2/internal/app"
 	"os"
 )
 
