@@ -34,11 +34,13 @@ func execute(args []string, prepare func() error) error {
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 	options := &console.Options{}
 	options.Install(root)
+	root.PersistentFlags().Bool("non-interactive", false, "reject missing prompt inputs without reading the terminal")
 	composite := newCompositeCommand(prepare)
 	composite.AddCommand(dependencyCommands(options), publishCommand(options, prepare))
 	serializeProjectWrites(composite)
 	withinProject(composite)
 	root.AddCommand(composite, &cobra.Command{Use: "version", Short: "Print CLI and plugin ABI versions", Args: cobra.NoArgs, Run: func(c *cobra.Command, _ []string) { fmt.Fprintln(c.OutOrStdout(), root.Name(), root.Version) }})
+	requireInputs(root)
 	root.SetArgs(args)
 	return root.Execute()
 }
@@ -46,8 +48,11 @@ func execute(args []string, prepare func() error) error {
 func newCompositeCommand(prepare func() error) *cobra.Command {
 	group := &cobra.Command{Use: "composite-rest", Short: "Develop a Composite REST plugin"}
 	group.AddCommand(
-		&cobra.Command{Use: "initialize [module [directory]]", Short: "Create an empty Go plugin project", Args: cobra.MaximumNArgs(2), RunE: func(_ *cobra.Command, a []string) error { return initialize(a) }},
-		generationCommand(), statusCommand(),
+		&cobra.Command{Use: "initialize [module [directory]]", Short: "Create a Go plugin project", Args: cobra.MaximumNArgs(2), RunE: func(c *cobra.Command, a []string) error {
+			example, _ := c.Flags().GetString("example")
+			return initializeExample(a, example)
+		}},
+		generationCommand(), inventoryCommand(true), verifyCommand(), doctorCommand(),
 		&cobra.Command{Use: "test", Short: "Refresh generated files and run native Go tests", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 			if e := prepare(); e != nil {
 				return e
@@ -79,8 +84,12 @@ func newCompositeCommand(prepare func() error) *cobra.Command {
 		}},
 		agentCommands(), newToolCommand(), newCheckCommand(prepare), newBuildCommand(prepare), newMockCommand(prepare))
 	for _, cmd := range group.Commands() {
+		if cmd.Name() == "initialize" {
+			cmd.Flags().String("example", "", "include a working example (lookup)")
+		}
 		if cmd.Name() == "test" {
 			cmd.Flags().String("tool", "", "test one tool package")
+			completeTools(cmd)
 		}
 	}
 	return group
@@ -90,16 +99,9 @@ func newToolCommand() *cobra.Command {
 	group := &cobra.Command{Use: "tool", Short: "Manage tools in this plugin"}
 	group.AddCommand(
 		namedTool("add", "Create a typed handler stub", addTool),
-		namedTool("remove", "Archive the handler and remove its export", removeTool),
+		removeCommand(),
 		describeCommand(),
-		&cobra.Command{Use: "list", Short: "List tools, packages and dependencies", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-			p, err := loadProject()
-			if err != nil {
-				return err
-			}
-			listTools(c, p)
-			return nil
-		}})
+		inventoryCommand(false))
 	return group
 }
 
@@ -174,8 +176,27 @@ func newMockCommand(prepare func() error) *cobra.Command {
 	c.Flags().StringVar(&tool, "tool", "", "select one tool")
 	c.Flags().StringVar(&scenarioName, "scenario", "", "select a scenario by name")
 	c.Flags().StringVar(&artifact, "package", "", "Use a compiled package without building")
+	console.Output(c)
+	c.PersistentFlags().Lookup("output").Usage = "json or yaml for --list or --lint"
+	completeTools(c)
+	list := c.Flags().Bool("list", false, "list matching scenarios without building")
+	lint := c.Flags().Bool("lint", false, "validate fixtures against local schemas without building")
+	watch := c.Flags().Bool("watch", false, "rerun project scenarios on fixture and source changes")
+	c.MarkFlagsMutuallyExclusive("list", "lint", "package", "watch")
+	c.MarkFlagsMutuallyExclusive("watch", "fixtures")
+	_ = c.RegisterFlagCompletionFunc("scenario", completeScenarios)
 	source := c.RunE
 	c.RunE = func(c *cobra.Command, a []string) error {
+		if structured(c) && !*list && !*lint {
+			return errors.New("--output requires --list or --lint")
+		}
+		if *watch {
+			compiler, _ := c.Flags().GetString("compiler")
+			return watchMocks(c, compiler, tool, scenarioName)
+		}
+		if *list || *lint {
+			return inspectCases(c, fixture, tool, scenarioName, *lint)
+		}
 		if c.Flags().Changed("package") {
 			if c.Flags().Changed("compiler") {
 				return errors.New("cannot select compiler for an existing package")
@@ -221,4 +242,66 @@ func completeTool(c *cobra.Command, args []string, prefix string) ([]string, cob
 		}
 	}
 	return names, cobra.ShellCompDirectiveNoFileComp
+}
+
+func requireInputs(group *cobra.Command) {
+	for _, cmd := range group.Commands() {
+		if cmd.HasSubCommands() {
+			requireInputs(cmd)
+			continue
+		}
+		previous := cmd.PreRunE
+		cmd.PreRunE = func(c *cobra.Command, a []string) error {
+			if enabled, _ := c.Flags().GetBool("non-interactive"); enabled {
+				if err := checkInputs(c, a); err != nil {
+					return err
+				}
+			}
+			if previous != nil {
+				return previous(c, a)
+			}
+			return nil
+		}
+	}
+}
+func checkInputs(c *cobra.Command, a []string) error {
+	var missing []string
+	flag := func(key string) {
+		if strings.TrimSpace(c.Flags().Lookup(key).Value.String()) == "" {
+			missing = append(missing, "--"+key)
+		}
+	}
+	switch c.Name() {
+	case "initialize":
+		if len(a) == 0 {
+			missing = append(missing, "MODULE")
+		}
+	case "add", "remove":
+		if len(a) == 0 {
+			missing = append(missing, "NAME")
+		}
+		if c.Parent().Name() == "dependency" && c.Name() == "add" {
+			flag("upstream")
+			flag("operation")
+			if tools, _ := c.Flags().GetStringSlice("tool"); len(tools) == 0 {
+				missing = append(missing, "--tool")
+			}
+		}
+	case "publish":
+		if yes, _ := c.Flags().GetBool("yes"); !yes {
+			missing = append(missing, "--yes")
+		}
+		flag("repository")
+		if scope, _ := c.Flags().GetString("scope"); scope != "tenant" {
+			flag("team")
+		}
+	case "login":
+		if stdin, _ := c.Flags().GetBool("token-stdin"); !stdin {
+			missing = append(missing, "--token-stdin")
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("--non-interactive requires %s", strings.Join(missing, ", "))
+	}
+	return nil
 }

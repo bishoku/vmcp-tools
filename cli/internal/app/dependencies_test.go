@@ -93,6 +93,11 @@ func TestManagementProject(t *testing.T) {
 	if Run([]string{"composite-rest", "dependency", "diff", "--check"}) == nil || read(config) != before {
 		t.Fatal("drift must fail without writes")
 	}
+	pinBefore := read(pinPath("customer"))
+	dep("sync", "customer", "--dry-run")
+	if Run(strings.Fields("composite-rest dependency sync customer --expect-hash stale")) == nil || read(pinPath("customer")) != pinBefore || read(config) != before {
+		t.Fatal("preview or hash mismatch changed project")
+	}
 	denied.Store(true)
 	err := Run([]string{"composite-rest", "dependency", "sync"})
 	if err == nil || !strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "test-secret") || read(config) != before {

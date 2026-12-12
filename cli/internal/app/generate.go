@@ -123,30 +123,43 @@ func removeBinding(p project, n string) error {
 	return persist(p, []projectFile{{pinPath(n), nil}})
 }
 func persist(p project, extra []projectFile) error {
-	// A binding update can require follow-up edits to handler bodies.
-	m, files, err := plan(p, false)
+	files, err := persistencePlan(p, extra)
 	if err != nil {
 		return err
 	}
+	return commitFiles(files)
+}
+func persistencePlan(p project, extra []projectFile) ([]projectFile, error) {
+	// A binding update can require follow-up edits to handler bodies.
+	m, files, err := plan(p, false)
+	if err != nil {
+		return nil, err
+	}
 	data, err := p.encode()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, n := range bindingNames(p) {
 		files = append(files, projectFile{pinPath(n), snapshotBytes(p.Bindings[n])})
 	}
 	files = append(files, extra...)
-	return commitFiles(append(files, projectFile{"dist/plugin.json", pretty(m)}, projectFile{config, data}))
+	return append(files, projectFile{"dist/plugin.json", pretty(m)}, projectFile{config, data}), nil
 }
 func current(p project) error {
 	_, files, err := plan(p, true)
 	if err != nil {
 		return err
 	}
+	return currentFiles(files)
+}
+func currentFiles(files []projectFile) error {
 	for _, f := range files {
 		b, e := os.ReadFile(f.name)
+		if e != nil && !os.IsNotExist(e) {
+			return e
+		}
 		if f.data == nil || e != nil || !bytes.Equal(b, f.data) {
-			return fmt.Errorf("%s missing or stale. Run composite-rest generate", f.name)
+			return fmt.Errorf("%w: %s missing or stale. Run composite-rest generate", errStale, f.name)
 		}
 	}
 	return nil

@@ -217,6 +217,13 @@ active context and identity with `config current-context` and `auth status`.
 
 ## Review and refresh
 
+The diff report includes each binding's local tools and remoteHash. Preview
+the file plan with `vmcp-tools composite-rest dependency sync ALIAS --dry-run`.
+To apply a reviewed snapshot use
+`vmcp-tools composite-rest dependency sync ALIAS --expect-hash HASH`
+with the complete remoteHash value, including its prefix. A mismatch stops
+before project writes. Use the same context and owner flags for both runs.
+
 Commit `vmcp.yaml`, `contracts/` and the generated Go files alongside the handler. Each
 binding stores the source names, tool associations, effective input, unwrapped
 projected result schema and a local SHA-256 checksum. Review schemas for
@@ -251,6 +258,12 @@ checks routing, security and provider configuration.
 
 
 ## Publish a plugin version
+
+For a digest guard, run `vmcp-tools composite-rest verify -o json` with the
+intended compiler. After a successful full run, supply the report's sha256
+to publish with `--expect-sha256 HEX`. Publish rebuilds and compares the
+package bytes before replacing the local package or uploading. A mismatch
+requires a new review. This flag does not authorize an upload.
 
 Run from a managed or hand-authored plugin directory with an authenticated
 management context. The v3 upload endpoint requires platform administrator
