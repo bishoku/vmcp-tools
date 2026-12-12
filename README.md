@@ -4,7 +4,7 @@ Go SDK and CLI for [vMCP](https://github.com/bishoku/vmcp) Composite REST plugin
 Build several tools into one WASM package, test it with mock REST responses and
 upload the checked package through the admin console or the CLI.
 
-Install CLI v2 with Go 1.27.4 or later using
+Install CLI v2 with Go 1.27.5 or later using
 `go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.1`.
 To build from this checkout, run `go install ./cli/cmd/vmcp-tools`. For existing projects follow the
 [manual migration guide](cli/MIGRATION.md). The SDK uses root tags such as
@@ -22,7 +22,7 @@ to detect drift in CI.
 
 ## Create a plugin
 
-Install the CLI with Go 1.27.4 or later. Put the Go binary directory on PATH.
+Install the CLI with Go 1.27.5 or later. Put the Go binary directory on PATH.
 The CLI defaults to TinyGo with wasm-opt. Pass `--compiler go` for standard Go.
 
 ```sh
@@ -391,7 +391,7 @@ separate guest state for each request.
 
 TinyGo is the default for check, mock and build. Install TinyGo and wasm-opt on
 PATH or select standard Go explicitly with `--compiler go`. There is no automatic fallback. The example was tested with [TinyGo 0.45.0](https://github.com/tinygo-org/tinygo/releases/tag/v0.45.0),
-Go 1.27.4 and Binaryen 134.a. No compiler is needed on the gateway.
+Go 1.27.5 and Binaryen 134.a. No compiler is needed on the gateway.
 
 ```sh
 vmcp-tools composite-rest check

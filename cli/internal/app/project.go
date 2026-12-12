@@ -82,7 +82,7 @@ func initializeExample(a []string, example string) error {
 	}
 	defer os.RemoveAll(dir)
 	version := defaultSDK
-	for _, args := range [][]string{{"mod", "init", a[0]}, {"mod", "edit", "-go=1.27.4", "-require=github.com/bishoku/vmcp-tools@" + version}} {
+	for _, args := range [][]string{{"mod", "init", a[0]}, {"mod", "edit", "-go=1.27.5", "-require=github.com/bishoku/vmcp-tools@" + version}} {
 		c := exec.Command("go", args...)
 		c.Dir = dir
 		if e := command(c); e != nil {
