@@ -4,10 +4,11 @@ Go SDK and CLI for [vMCP](https://github.com/bishoku/vmcp) Composite REST plugin
 Build several tools into one WASM package, test it with mock REST responses and
 upload the checked package through the admin console or the CLI.
 
-CLI v2 is in development. Build from this checkout with Go 1.27.4 or later
-using `go install ./cli/cmd/vmcp-tools`. For existing projects follow the
+Install CLI v2 with Go 1.27.5 or later using
+`go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.1`.
+To build from this checkout, run `go install ./cli/cmd/vmcp-tools`. For existing projects follow the
 [manual migration guide](cli/MIGRATION.md). The SDK uses root tags such as
-`v1.0.0`. CLI v2 uses module suffix `/cli/v2` and tags such as `cli/v2.0.0`.
+`v1.0.0`. CLI v2 uses module suffix `/cli/v2` and tags such as `cli/v2.0.1`.
 See [release procedures](RELEASING.md).
 
 ## Inspect vMCP and import REST contracts
@@ -21,13 +22,12 @@ to detect drift in CI.
 
 ## Create a plugin
 
-Install the CLI with Go 1.27.4 or later. Put the Go binary directory on PATH.
+Install the CLI with Go 1.27.5 or later. Put the Go binary directory on PATH.
 The CLI defaults to TinyGo with wasm-opt. Pass `--compiler go` for standard Go.
 
 ```sh
 vmcp-tools composite-rest initialize example.org/customers
 cd customers
-go mod tidy
 vmcp-tools composite-rest tool add lookup
 ```
 
@@ -93,7 +93,64 @@ Use `--tool lookup` for a single package and `--scenario found` to filter mocks.
 Tool removal archives the complete package under internal/tools/_removed_lookup.
 Restore the package and YAML mapping together from version control.
 
-### Coding agents in plugin projects
+## Verify a managed plugin
+
+For a working example with a native test and synthetic customer data, run
+the following commands in a new directory. The example uses a logical REST
+dependency and needs no management token.
+
+```sh
+vmcp-tools composite-rest initialize example.org/quick --example lookup
+cd quick
+vmcp-tools composite-rest doctor --compiler go
+vmcp-tools composite-rest status --tool lookup -o json
+vmcp-tools composite-rest mock --list
+vmcp-tools composite-rest mock --lint
+vmcp-tools composite-rest verify --compiler go --require-tests
+```
+
+`verify` checks tracked generated Go without rewriting it, runs uncached
+native tests, builds one validated package in a temporary directory and runs
+the scenarios against that package. It leaves dist alone. Use `build` to keep
+a package. The default compiler is TinyGo. Even from a tool directory,
+`verify` covers the full project unless you specify `--tool NAME`, which
+limits tests and scenarios while still building the full plugin.
+
+Every selected tool needs a scenario. Missing native tests produce warnings.
+`--require-tests` requires a passing top-level test in each selected tool
+package. A skipped test alone does not qualify. For CI, check the command
+exit code and retain the JSON report, including failed and skipped stages.
+
+```sh
+vmcp-tools composite-rest verify --non-interactive --compiler go --require-tests -o json > verification.json
+```
+
+Reports include stage timings, compiler version, test counts and the package
+SHA-256 when built. A failed mock can still have a digest. Only use a digest
+from a successful full run with `publish --expect-sha256`. Verification
+makes no catalog requests. Native tests run project code.
+
+### Short feedback loops
+
+- `status -o json` and `tool list -o json` return versioned inventories.
+  Check diagnostics separately from generated file freshness. An existing
+  package may be stale. Add `--tool NAME` to status for a focused view.
+- `generate --diff` lists proposed file operations, including the manifest.
+  `generate --check` checks tracked Go only. Preview archival with
+  `tool remove NAME --dry-run`.
+- `mock --list` finds fixture names and source locations. `mock --lint`
+  checks managed input, expected output, aliases and pinned call schemas
+  without compiling WASM. Run the mock to verify actual values and ordering.
+- `mock --watch --compiler go` runs managed scenarios until Ctrl+C. Editing
+  tool testdata JSON reuses the session's temporary package. Local Go, module,
+  vmcp.yaml, contract and compiler changes trigger a rebuild. Run `generate`
+  if tracked Go is stale. Restart for changes outside the project, linked files
+  or embedded assets. Use a fresh verify before delivery.
+- `--non-interactive` rejects missing prompt inputs. Pass an explicit name,
+  upstream, operation and tool for dependency add. Login requires
+  `--token-stdin` and publish still requires explicit `--yes` and metadata.
+
+## Coding agents in plugin projects
 
 `composite-rest initialize` includes repository-local instructions.
 Open the plugin directory as the agent
@@ -178,11 +235,11 @@ bindings separately in the gateway.
 | Compiler | TinyGo by default, standard Go with `--compiler go` |
 | Plugin version | Chosen by the plugin author independently of the SDK version |
 
-See the [release notes](cli/release-notes/v2.0.0.md) and [Apache 2.0 license](LICENSE).
+See the [release notes](cli/release-notes/v2.0.1.md) and [Apache 2.0 license](LICENSE).
 
 ## Prebuilt CLI archives
 
-After the v2 release, choose `darwin` for macOS or `linux` and
+Choose `darwin` for macOS or `linux` and
 `arm64` or `amd64` for the CPU. Download the archive, `SHA256SUMS` and
 `SHA256SUMS.sigstore.json` from the same release into an empty directory.
 Wait for all three files. The signed manifest covers every archive.
@@ -191,7 +248,7 @@ Verify the Apple Silicon download with Cosign 3. For a manual backfill from main
 
 ```sh
 set -eu
-tag=v2.0.0
+tag=v2.0.1
 ref=refs/tags/cli/$tag
 archive="vmcp-tools_${tag}_darwin_arm64.tar.gz"
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
@@ -334,7 +391,7 @@ separate guest state for each request.
 
 TinyGo is the default for check, mock and build. Install TinyGo and wasm-opt on
 PATH or select standard Go explicitly with `--compiler go`. There is no automatic fallback. The example was tested with [TinyGo 0.45.0](https://github.com/tinygo-org/tinygo/releases/tag/v0.45.0),
-Go 1.27.4 and Binaryen 134.a. No compiler is needed on the gateway.
+Go 1.27.5 and Binaryen 134.a. No compiler is needed on the gateway.
 
 ```sh
 vmcp-tools composite-rest check

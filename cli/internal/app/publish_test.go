@@ -75,6 +75,12 @@ func verifyPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := []string{"composite-rest", "publish", "--context", "publish", "--repository", "https://example.org/repo", "--team", "support", "--yes"}
+	if err := Run(append(args, "--expect-sha256", strings.Repeat("0", 64))); err == nil || !strings.Contains(err.Error(), "mismatch") {
+		t.Fatal(err)
+	}
+	if data, e := os.ReadFile("dist/plugin.vmcp"); e != nil || string(data) != "stale" || calls.Load() != 0 {
+		t.Fatal("digest mismatch changed published state", e)
+	}
 	if err := Run(args); err != nil {
 		t.Fatal(err)
 	}

@@ -60,5 +60,9 @@ func replaceGuide(root *os.Root, file string, data []byte) error {
 }
 func knownGuide(file string, data []byte) bool {
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	// Initial CLI v2 verification guide.
+	if file == ".agents/skills/vmcp-verify/SKILL.md" && digest == "ff28ed17edd0153cd1edd1af82dc9cf8e297c0ac147706066715e196d925857b" {
+		return true
+	}
 	return previousGuides[file] == digest || v14Guides[file] == digest
 }

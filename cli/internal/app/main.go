@@ -47,20 +47,24 @@ func command(cmd *exec.Cmd) error {
 }
 
 func build(compiler string, pack bool, output string) error {
+	manifest, err := readManifest()
+	if err != nil {
+		return err
+	}
+	return buildManifest(compiler, pack, output, manifest, os.Stdout)
+}
+func buildManifest(compiler string, pack bool, output string, manifest contract.Manifest, stdout io.Writer) error {
 	var p contract.Package
 	if err := checkSource(compiler); err != nil {
 		return err
 	}
 	p.SourceCheck = contract.StatelessProfile
-	manifest, err := readManifest()
-	if err != nil {
-		return err
-	}
 	p.Manifest = manifest
 	dir, err := os.MkdirTemp("", "vmcp-build-")
 	if err != nil {
 		return err
 	}
+
 	defer os.RemoveAll(dir)
 	wasm := filepath.Join(dir, "guest.wasm")
 	args := []string{"-o", wasm, target()}
@@ -69,7 +73,10 @@ func build(compiler string, pack bool, output string) error {
 	} else {
 		args = append([]string{"-trimpath", "-buildvcs=false"}, args...)
 	}
-	if err = command(guestCommand(compiler, "build", args...)); err != nil {
+	cmd := guestCommand(compiler, "build", args...)
+	cmd.Stdout = stdout
+	cmd.Stderr = os.Stderr
+	if err = cmd.Run(); err != nil {
 		return err
 	}
 	p.WASM, err = os.ReadFile(wasm)
@@ -142,6 +149,9 @@ func readManifest() (contract.Manifest, error) {
 	if err := contract.Decode(b, &m); err != nil {
 		return m, err
 	}
+	return checkedManifest(m)
+}
+func checkedManifest(m contract.Manifest) (contract.Manifest, error) {
 	if m.ABI == "c1" && len(m.Tools) == 0 {
 		return m, errors.New("empty plugin: run vmcp-tools composite-rest tool add")
 	}

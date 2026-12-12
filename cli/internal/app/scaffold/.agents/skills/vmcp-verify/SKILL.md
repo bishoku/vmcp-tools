@@ -13,6 +13,14 @@ Review the [SDK guide](../vmcp-sdk/SKILL.md) for native test doubles.
 Use `vmcp-tools composite-rest dependency inspect ALIAS` for focused offline
 checks. Use explicit `-o json` for machine comparisons and full constraints.
 
+## Focus the review
+
+Start with `vmcp-tools composite-rest status --tool NAME -o json` for the package,
+fixtures, aliases and diagnostics. Omit the tool flag to inspect all tools.
+Use `--non-interactive` for automation. Preview edits with `generate --diff`,
+`tool remove NAME --dry-run` and `dependency sync ALIAS --dry-run`. When syncing
+after review, pass `--expect-hash` with the selected remoteHash.
+
 ## Check the actual contract
 
 - Format the Go files you edited. Run `go mod tidy` in a fresh project or
@@ -43,7 +51,18 @@ one batch in submission order. Use logical aliases and projected replies.
 Set `want` to the handler's JSON value before the gateway adds its MCP wrapper.
 See the [worked fixture](../vmcp-compose/references/repository-overview.md).
 
+List scenarios with `vmcp-tools composite-rest mock --list`. Use `mock --lint`
+to catch schema errors before compiling. Unpinned REST replies remain unchecked.
+
 ## Build and test the artifact
+
+For a single fresh verification run use
+`vmcp-tools composite-rest verify --require-tests -o json`. This checks generated
+Go, runs native tests and exercises a temporary validated package. Check the
+exit status and all stages before using its sha256. Omit --require-tests only
+when missing tests are acceptable and report any warnings. Use --tool NAME
+during iteration and run all tools before delivery. To retain a package in
+dist, use the individual commands below.
 
 The default build needs Go, TinyGo and wasm-opt on PATH. Once modules and
 toolchains are available, these checks can run offline. Stop on failure and
@@ -77,8 +96,7 @@ vmcp-tools composite-rest publish --context dev --repository https://example.org
 Replace the example values. Use `--scope tenant` only for intended tenant-wide
 visibility. For authorized noninteractive uploads with all details supplied,
 append `--yes`. Publish rebuilds the package. Use the same compiler and inputs
-as the tested build and compare the returned SHA-256 with the tested bytes
-if exact identity matters. On an uncertain upload, inspect the catalog before retrying.
+as the tested build and pass `--expect-sha256` with the successful verification digest to stop before upload on a mismatch. On an uncertain upload, inspect the catalog before retrying.
 
 Report the version ID and digest if uploaded. Include a mapping from each tool
 and logical dependency to its intended upstream and original operation. The

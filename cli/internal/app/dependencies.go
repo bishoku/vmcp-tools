@@ -240,6 +240,10 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 			if len(a) > 0 {
 				names = a
 			}
+			expect, _ := c.Flags().GetString("expect-hash")
+			if c.Flags().Changed("expect-hash") && (len(a) != 1 || expect == "") {
+				return errors.New("--expect-hash requires one alias and a non-empty hash")
+			}
 			report := map[string]any{}
 			changed := false
 			for _, n := range names {
@@ -250,6 +254,9 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 				next, err := d.resolve(c.Context(), b)
 				if err != nil {
 					return fmt.Errorf("%s: %w", n, err)
+				}
+				if expect != "" && next.Hash != expect {
+					return fmt.Errorf("%s: remote hash changed, review dependency diff", n)
 				}
 				risks := []string{}
 				changes := []string{"untracked"}
@@ -265,11 +272,22 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 				if len(risks) > 0 {
 					status = "potentially-breaking"
 				}
-				report[n] = map[string]any{"status": status, "risks": risks, "changes": changes, "remoteHash": next.Hash}
+				report[n] = map[string]any{"status": status, "risks": risks, "changes": changes, "remoteHash": next.Hash, "tools": append([]string{}, b.Tools...)}
 				b.Contract = next
 				p.Bindings[n] = b
 			}
 			if action == "sync" {
+				if preview, _ := c.Flags().GetBool("dry-run"); preview {
+					files, e := persistencePlan(p, nil)
+					if e != nil {
+						return e
+					}
+					changes, e := previewFiles(files)
+					if e != nil {
+						return e
+					}
+					return console.Print(c, map[string]any{"dependencies": report, "files": changes})
+				}
 				if err = saveProject(p); err != nil {
 					return err
 				}
@@ -285,6 +303,9 @@ func dependencyCommands(o *console.Options) *cobra.Command {
 		}}
 		if action == "diff" {
 			cmd.Flags().Bool("check", false, "fail on drift")
+		} else {
+			cmd.Flags().Bool("dry-run", false, "preview file changes without updating pins")
+			cmd.Flags().String("expect-hash", "", "require the reviewed remoteHash for one alias")
 		}
 		scoped(cmd)
 	}

@@ -45,6 +45,7 @@ func uploadMetadata(ui prompts, m management.Upload, batch bool) (management.Upl
 func publishCommand(o *console.Options, prepare func() error) *cobra.Command {
 	var meta management.Upload
 	var batch bool
+	var expected string
 	var c *cobra.Command
 	c = sourceCommand("publish", "Build a checked plugin and upload its version to the selected vMCP catalog", prepare, func(compiler string) error {
 		client, err := o.Client()
@@ -76,6 +77,21 @@ func publishCommand(o *console.Options, prepare func() error) *cobra.Command {
 		if err = json.Unmarshal(data, &pkg); err != nil {
 			return err
 		}
+		if c.Flags().Changed("expect-sha256") {
+			if expected == "" || !strings.EqualFold(expected, digest(data)) {
+				return fmt.Errorf("SHA-256 mismatch: built %s; verify again before publishing", digest(data))
+			}
+			if managed() {
+				for _, name := range []string{"plugin.vmcp", "plugin.wasm"} {
+					if err = localDestination(artifact(name)); err != nil {
+						return err
+					}
+				}
+				if err = os.Remove(artifact("plugin.wasm")); err != nil && !os.IsNotExist(err) {
+					return err
+				}
+			}
+		}
 		if err = replaceGenerated(artifact("plugin.vmcp"), data); err != nil {
 			return err
 		}
@@ -103,6 +119,7 @@ func publishCommand(o *console.Options, prepare func() error) *cobra.Command {
 	c.Flags().StringVar(&meta.Scope, "scope", "", "team or tenant visibility")
 	c.Flags().StringVar(&meta.Team, "team", "", "owner team slug (implies team scope)")
 	c.Flags().BoolVarP(&batch, "yes", "y", false, "upload without prompts using explicit metadata")
+	c.Flags().StringVar(&expected, "expect-sha256", "", "require a matching verified package digest before upload")
 	console.Output(c)
 	return c
 }

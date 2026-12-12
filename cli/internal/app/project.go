@@ -42,14 +42,18 @@ See AGENT.md for the project skills.
 
     vmcp-tools composite-rest generate
     vmcp-tools composite-rest status
-    vmcp-tools composite-rest test
-    vmcp-tools composite-rest check
-    vmcp-tools composite-rest build
-    vmcp-tools composite-rest validate
-    vmcp-tools composite-rest mock --package dist/plugin.vmcp
+    vmcp-tools composite-rest mock --lint
+    vmcp-tools composite-rest verify --require-tests
+
+Verify uses a temporary package. Run vmcp-tools composite-rest build to keep it.
+Pass --compiler go to verify and build when using standard Go.
 `
 
-func initialize(a []string) error {
+func initialize(a []string) error { return initializeExample(a, "") }
+func initializeExample(a []string, example string) error {
+	if example != "" && example != "lookup" {
+		return errors.New("--example must be lookup")
+	}
 
 	if len(a) == 0 {
 		s, e := ask("Go module path")
@@ -78,7 +82,7 @@ func initialize(a []string) error {
 	}
 	defer os.RemoveAll(dir)
 	version := defaultSDK
-	for _, args := range [][]string{{"mod", "init", a[0]}, {"mod", "edit", "-go=1.27.4", "-require=github.com/bishoku/vmcp-tools@" + version}} {
+	for _, args := range [][]string{{"mod", "init", a[0]}, {"mod", "edit", "-go=1.27.5", "-require=github.com/bishoku/vmcp-tools@" + version}} {
 		c := exec.Command("go", args...)
 		c.Dir = dir
 		if e := command(c); e != nil {
@@ -114,10 +118,19 @@ func initialize(a []string) error {
 	if err := installGuides(dir, false, io.Discard); err != nil {
 		return fmt.Errorf("install agent guides: %w", err)
 	}
+	if example != "" {
+		if err := installLookup(dir); err != nil {
+			return err
+		}
+	}
 	if err := os.Rename(dir, target); err != nil {
 		return err
 	}
 	dir = target
+	if example != "" {
+		fmt.Printf("Created %s. Inside the project run vmcp-tools composite-rest verify --compiler go --require-tests.\n", dir)
+		return nil
+	}
 	fmt.Printf("Created %s. Open AGENT.md for coding agent guidance. Inside the project run vmcp-tools composite-rest tool add.\n", dir)
 	return nil
 }
@@ -193,10 +206,11 @@ func addTool(n string) error {
 	if err = saveProject(p); err != nil {
 		return errors.Join(err, os.Rename(dir, dirTmp))
 	}
-	fmt.Println("Edit", toolFile(n), "and its testdata. Set the public description in vmcp.yaml.")
+	fmt.Printf("Edit %s, add native tests and replace testdata/success.json.\nSet tools.%s.description and dependencies in vmcp.yaml (for example, dependencies: [customer]).\nFor a catalog operation run vmcp-tools composite-rest dependency add --tool %s.\n", toolFile(n), n, n)
 	return nil
 }
-func removeTool(n string) error {
+func removeTool(n string) error { return archiveTool(n, nil) }
+func archiveTool(n string, preview func(string, string, project) error) error {
 	p, err := loadProject()
 	if err != nil {
 		return err
@@ -211,6 +225,13 @@ func removeTool(n string) error {
 	archive := filepath.Join(filepath.Dir(dir), "_removed_"+p.pkg(n))
 	if _, err = os.Lstat(archive); !os.IsNotExist(err) {
 		return fmt.Errorf("move existing archive %s first", archive)
+	}
+	if preview != nil {
+		if _, err = os.Stat(dir); err != nil {
+			return err
+		}
+		delete(p.Tools, n)
+		return preview(dir, archive, p)
 	}
 	if err = os.Rename(dir, archive); err != nil {
 		return err

@@ -48,32 +48,9 @@ func (f projectFile) write() error {
 
 // Validate destinations before writing. Restore earlier files on a later failure.
 func commitFiles(files []projectFile) error {
-	var before, after []projectFile
-	for _, f := range files {
-		if err := localDestination(f.name); err != nil {
-			return err
-		}
-		info, err := os.Lstat(f.name)
-		var old []byte
-		if err == nil {
-			if !info.Mode().IsRegular() {
-				return fmt.Errorf("expected regular file %s", f.name)
-			}
-			old, err = os.ReadFile(f.name)
-			if err != nil {
-				return err
-			}
-			if filepath.Ext(f.name) == ".go" && !bytes.HasPrefix(old, []byte(dependency.Header)) {
-				return fmt.Errorf("refusing to replace hand-written %s", f.name)
-			}
-		} else if !os.IsNotExist(err) {
-			return err
-		}
-		if bytes.Equal(old, f.data) {
-			continue
-		}
-		before = append(before, projectFile{f.name, old})
-		after = append(after, f)
+	before, after, err := fileChanges(files)
+	if err != nil {
+		return err
 	}
 	for i, f := range after {
 		if err := f.write(); err != nil {
@@ -84,6 +61,36 @@ func commitFiles(files []projectFile) error {
 		}
 	}
 	return nil
+}
+func fileChanges(files []projectFile) ([]projectFile, []projectFile, error) {
+	var before, after []projectFile
+	for _, f := range files {
+		if err := localDestination(f.name); err != nil {
+			return nil, nil, err
+		}
+		info, err := os.Lstat(f.name)
+		var old []byte
+		if err == nil {
+			if !info.Mode().IsRegular() {
+				return nil, nil, fmt.Errorf("expected regular file %s", f.name)
+			}
+			old, err = os.ReadFile(f.name)
+			if err != nil {
+				return nil, nil, err
+			}
+			if filepath.Ext(f.name) == ".go" && !bytes.HasPrefix(old, []byte(dependency.Header)) {
+				return nil, nil, fmt.Errorf("refusing to replace hand-written %s", f.name)
+			}
+		} else if !os.IsNotExist(err) {
+			return nil, nil, err
+		}
+		if bytes.Equal(old, f.data) {
+			continue
+		}
+		before = append(before, projectFile{f.name, old})
+		after = append(after, f)
+	}
+	return before, after, nil
 }
 
 // Hold one project lock across read, remote resolution, regeneration and rollback.
@@ -105,6 +112,9 @@ func serializeProjectWrites(group *cobra.Command) {
 		}
 		action := c.RunE
 		c.RunE = func(cmd *cobra.Command, args []string) error {
+			if watch, _ := cmd.Flags().GetBool("watch"); watch {
+				return action(cmd, args)
+			}
 			if _, err := os.Stat(config); os.IsNotExist(err) {
 				return action(cmd, args)
 			}
@@ -113,7 +123,7 @@ func serializeProjectWrites(group *cobra.Command) {
 				return fmt.Errorf("lock project: %w", err)
 			}
 			defer unlock()
-			if cmd.Name() == "build" || cmd.Name() == "publish" {
+			if cmd.Name() == "build" || (cmd.Name() == "publish" && !cmd.Flags().Changed("expect-sha256")) {
 				for _, name := range []string{"plugin.vmcp", "plugin.wasm"} {
 					if err := localDestination(artifact(name)); err != nil {
 						return err

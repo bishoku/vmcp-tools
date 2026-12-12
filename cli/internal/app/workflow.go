@@ -100,8 +100,19 @@ func withinProject(group *cobra.Command) {
 }
 
 func generationCommand() *cobra.Command {
-	var check bool
-	c := &cobra.Command{Use: "generate", Short: "Refresh Go sources and manifest", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
+	var check, diff bool
+	c := &cobra.Command{Use: "generate", Short: "Refresh Go sources and manifest", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+		if diff {
+			p, e := loadProject()
+			if e != nil {
+				return e
+			}
+			m, files, e := plan(p, true)
+			if e != nil {
+				return e
+			}
+			return printChanges(c, append(files, projectFile{"dist/plugin.json", pretty(m)}))
+		}
 		if !check {
 			return syncManaged()
 		}
@@ -112,56 +123,9 @@ func generationCommand() *cobra.Command {
 		return current(p)
 	}}
 	c.Flags().BoolVar(&check, "check", false, "verify tracked Go sources without writing")
+	c.Flags().BoolVar(&diff, "diff", false, "preview file additions, updates and deletions")
+	c.MarkFlagsMutuallyExclusive("check", "diff")
 	return c
-}
-func statusCommand() *cobra.Command {
-	return &cobra.Command{Use: "status", Short: "Inspect local tools, contracts and generated files", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		p, err := loadProject()
-		if err != nil {
-			return err
-		}
-		w := c.OutOrStdout()
-		mod, err := moduleInfo()
-		if err != nil {
-			return err
-		}
-		sdk := "missing"
-		for _, req := range mod.Require {
-			if req.Mod.Path == "github.com/bishoku/vmcp-tools" {
-				sdk = req.Mod.Version
-			}
-		}
-		fmt.Fprintf(w, "%s %s · SDK %s · ABI c1\n", p.Name, p.Version, sdk)
-		listTools(c, p)
-		for _, n := range bindingNames(p) {
-			b := p.Bindings[n]
-			fmt.Fprintf(w, "%s -> %s.%s (pinned)\n", n, b.Upstream, b.Operation)
-		}
-		state := "current"
-		if e := current(p); e != nil {
-			state = e.Error()
-		}
-		count := 0
-		for n := range p.Tools {
-			files, e := filepath.Glob(filepath.Join(p.dir(n), "testdata", "*.json"))
-			if e != nil {
-				return e
-			}
-			count += len(files)
-		}
-		build := "missing"
-		if _, e := os.Stat(artifact("plugin.vmcp")); e == nil {
-			build = "present (freshness unchecked)"
-		}
-		fmt.Fprintf(w, "Generated Go: %s\nFixture files: %d\nPackage: %s\n", state, count, build)
-		return nil
-	}}
-}
-func listTools(c *cobra.Command, p project) {
-	for _, n := range slices.Sorted(maps.Keys(p.Tools)) {
-		deps := p.Tools[n].Dependencies
-		fmt.Fprintf(c.OutOrStdout(), "%s  %s  %d dependencies  %s\n", n, p.dir(n), len(deps), strings.Join(deps, ", "))
-	}
 }
 func describeCommand() *cobra.Command {
 	c := &cobra.Command{Use: "describe NAME", Short: "Inspect public schemas and declared dependencies", Args: cobra.ExactArgs(1), ValidArgsFunction: completeTool, Annotations: map[string]string{"compact": "true"}}
@@ -194,6 +158,7 @@ func describeCommand() *cobra.Command {
 
 func scenarios(file, tool, filter string) ([]scenario, error) {
 	var cases []scenario
+	var available []string
 	read := func(path, owner string) error {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -209,7 +174,8 @@ func scenarios(file, tool, filter string) ([]scenario, error) {
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
-		for _, s := range group {
+		for i, s := range group {
+			s.source = fmt.Sprintf("%s[%d]", path, i)
 			if owner != "" {
 				if s.Tool != "" && s.Tool != owner {
 					return fmt.Errorf("%s belongs to %s", path, owner)
@@ -219,22 +185,39 @@ func scenarios(file, tool, filter string) ([]scenario, error) {
 			if file != "" && s.Tool == "" {
 				s.Tool = tool
 			}
-			if (tool == "" || tool == s.Tool) && (filter == "" || s.Name == filter) {
+			if tool != "" && tool != s.Tool {
+				continue
+			}
+			available = append(available, s.Name)
+			if filter == "" || s.Name == filter {
 				cases = append(cases, s)
 			}
 		}
 		return nil
 	}
+	result := func() ([]scenario, error) {
+		if len(cases) == 0 && len(available) > 0 {
+			return nil, fmt.Errorf("%w %q; available: %.500q", errUnknownScenario, filter, strings.Join(available, ", "))
+		}
+		return cases, nil
+	}
 	if file != "" || !managed() {
 		if file == "" {
 			file = "mock.json"
 		}
-		err := read(file, "")
-		return cases, err
+		if err := read(file, ""); err != nil {
+			return nil, err
+		}
+		return result()
 	}
 	p, err := loadProject()
 	if err != nil {
 		return nil, err
+	}
+	if tool != "" {
+		if _, ok := p.Tools[tool]; !ok {
+			return nil, fmt.Errorf("unknown tool %q", tool)
+		}
 	}
 	for _, n := range slices.Sorted(maps.Keys(p.Tools)) {
 		if tool != "" && tool != n {
@@ -250,5 +233,5 @@ func scenarios(file, tool, filter string) ([]scenario, error) {
 			}
 		}
 	}
-	return cases, nil
+	return result()
 }

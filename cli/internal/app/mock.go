@@ -23,11 +23,13 @@ type stub struct {
 	Reply json.RawMessage `json:"reply"`
 }
 type scenario struct {
-	Tool    string          `json:"tool"`
-	Name    string          `json:"name"`
-	Input   json.RawMessage `json:"input"`
-	Batches [][]stub        `json:"batches"`
-	Want    json.RawMessage `json:"want"`
+	source     string
+	batchIndex int
+	Tool       string          `json:"tool"`
+	Name       string          `json:"name"`
+	Input      json.RawMessage `json:"input"`
+	Batches    [][]stub        `json:"batches"`
+	Want       json.RawMessage `json:"want"`
 }
 
 // Ignore object ordering but preserve exact numeric tokens, including large IDs.
@@ -45,14 +47,15 @@ func sameJSON(a, b json.RawMessage) bool {
 }
 
 func (s *scenario) batch(ctx context.Context, calls []contract.Call) ([]json.RawMessage, error) {
+	s.batchIndex++
 	if len(s.Batches) == 0 || len(calls) == 0 || len(calls) != len(s.Batches[0]) {
-		return nil, errors.New("unexpected batch or call count")
+		return nil, fmt.Errorf("batch %d: unexpected batch or call count", s.batchIndex)
 	}
 	replies := make([]json.RawMessage, len(calls))
 	for i, c := range calls {
 		w := s.Batches[0][i]
 		if c.Name != w.Name || !sameJSON(c.Args, w.Args) {
-			return nil, fmt.Errorf("call %d expected %q %s, got %q %s", i+1, w.Name, w.Args, c.Name, c.Args)
+			return nil, fmt.Errorf("batch %d call %d expected %q, got %q: %s", s.batchIndex, i+1, w.Name, c.Name, jsonDifference(w.Args, c.Args))
 		}
 		replies[i] = w.Reply
 	}
@@ -69,13 +72,16 @@ func mockFile(file, fixture, tool, filter string) error {
 	if err != nil {
 		return err
 	}
+	return runCases(p, cases, func(s scenario) { fmt.Println("PASS", s.Tool, s.Name) })
+}
+func runCases(p contract.Package, cases []scenario, pass func(scenario)) error {
 	if len(cases) == 0 {
 		return errors.New("no mock scenarios")
 	}
 	ctx := context.Background()
 	r := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithMemoryLimitPages(1024).WithCloseOnContextDone(true))
 	defer r.Close(ctx)
-	if _, err = r.NewHostModuleBuilder("vmcp_c0").NewFunctionBuilder().WithFunc(contract.Transfer).Export("exchange").Instantiate(ctx); err != nil {
+	if _, err := r.NewHostModuleBuilder("vmcp_c0").NewFunctionBuilder().WithFunc(contract.Transfer).Export("exchange").Instantiate(ctx); err != nil {
 		return err
 	}
 	code, err := compileChecked(ctx, r, p)
@@ -108,17 +114,17 @@ func mockFile(file, fixture, tool, filter string) error {
 			return fmt.Errorf("scenario %d: %w", i+1, err)
 		}
 		if err := s.run(ctx, m, entry); err != nil {
-			return fmt.Errorf("scenario %d %q: %w", i+1, s.Name, err)
+			return fmt.Errorf("scenario %d %q: %s %s: %w", i+1, s.Name, s.Tool, s.source, err)
 		}
 		if err := resetInstance(ctx, m); err != nil {
 			return fmt.Errorf("scenario %d: %w", i+1, err)
 		}
-		fmt.Println("PASS", s.Tool, s.Name)
+		pass(s)
 	}
 	return nil
 }
 
-func (s scenario) run(ctx context.Context, m *contract.Reactor, entry contract.Tool) error {
+func (s scenario) validate(entry contract.Tool) error {
 	tool := toolschema.PluginTool(entry)
 	if s.Name == "" || len(s.Input) == 0 || len(s.Want) == 0 {
 		return errors.New("name, input and want required")
@@ -135,6 +141,13 @@ func (s scenario) run(ctx context.Context, m *contract.Reactor, entry contract.T
 			}
 		}
 	}
+	return nil
+}
+func (s scenario) run(ctx context.Context, m *contract.Reactor, entry contract.Tool) error {
+	if err := s.validate(entry); err != nil {
+		return err
+	}
+	tool := toolschema.PluginTool(entry)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	x := contract.Exchange{Input: s.Input, Limit: 16 << 20, Batch: s.batch}
@@ -157,7 +170,7 @@ func (s scenario) run(ctx context.Context, m *contract.Reactor, entry contract.T
 		}
 	}
 	if !sameJSON(got, s.Want) {
-		return fmt.Errorf("expected %s, got %s", s.Want, got)
+		return errors.New(jsonDifference(s.Want, got))
 	}
 	return nil
 }
