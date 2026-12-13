@@ -30,6 +30,20 @@ var v14Guides = map[string]string{
 	"CLAUDE.md":                                                     "0100852995f4ae7eeda3149b06b1725178e5dc5cc3a8ac24e8a4c7519b669918",
 }
 
+// Exact CLI v2.0.1 files changed by the documentation refresh.
+var v201Guides = map[string]string{
+	".agents/skills/vmcp-compose/SKILL.md":                          "b588f1001108a438f46929f8152c58b739a5c59958a223bc69594a4555817253",
+	".agents/skills/vmcp-compose/references/repository-overview.md": "015fb414ffbb4c1f480e58756292d9c2366d2ff65ffb2a45ed00811a59b06256",
+	".agents/skills/vmcp-sdk/SKILL.md":                              "611a36a8e3e58f31c8756f6d0576aa81036bb502cc4a1609ea93e49417587163",
+	".agents/skills/vmcp-verify/SKILL.md":                           "238ddef7d3ae33006f443a99ddaa1f11b717fba066c4002ff8c4a7921ea1c9e4",
+	".agents/skills/vmcp-verify/references/native-tests.md":         "fa38b8f442f2a96ea13bd011e4b78b80506993540d9263346d5ff1cee9291104",
+	".agents/skills/vmcp-verify/references/wasm-mocks.md":           "a020056007d94d9ea662136c3dcfe114c088284c2ebf3a4a078fe9ce43ac5cde",
+	".github/copilot-instructions.md":                               "df08a094810bdef6c56b0bf848c20805b704feabe5c3546344ed898a9d7528d8",
+	"AGENT.md":                                                      "0223d0cd7d6607c54fed4002b3291752985fe5e999bf4d82cf09bede6d92f43f",
+	"AGENTS.md":                                                     "2160e5f1a1c7aff3655fe7655e5b85217287019f7c2e5aba37ca7ea74f1d5a4e",
+	"CLAUDE.md":                                                     "40cd884324203d162780d66dbd28b4289d8f2a5cd2214000ee14613ebbc3f991",
+}
+
 func replaceGuide(root *os.Root, file string, data []byte) error {
 	old, err := root.ReadFile(file)
 	if err != nil {
@@ -64,5 +78,5 @@ func knownGuide(file string, data []byte) bool {
 	if file == ".agents/skills/vmcp-verify/SKILL.md" && digest == "ff28ed17edd0153cd1edd1af82dc9cf8e297c0ac147706066715e196d925857b" {
 		return true
 	}
-	return previousGuides[file] == digest || v14Guides[file] == digest
+	return previousGuides[file] == digest || v14Guides[file] == digest || v201Guides[file] == digest
 }

@@ -27,10 +27,10 @@ validating the keys. If the user wants partial output, define how to represent
 unavailable fields and isolate failures accordingly.
 
 ```sh
-vmcp-tools composite-rest tool add overview
-vmcp-tools composite-rest dependency add repository --upstream bitbucket --operation getRepository --tool overview
-vmcp-tools composite-rest dependency add quality --upstream sonar --operation getGate --tool overview
-vmcp-tools composite-rest dependency add issues --upstream jira --operation countOpen --tool overview
+vmcp-tools composite-rest tool add overview --non-interactive
+vmcp-tools composite-rest dependency add repository --upstream bitbucket --operation getRepository --tool overview --non-interactive
+vmcp-tools composite-rest dependency add quality --upstream sonar --operation getGate --tool overview --non-interactive
+vmcp-tools composite-rest dependency add issues --upstream jira --operation countOpen --tool overview --non-interactive
 ```
 
 Inspect generated types before adapting this example. Here all fields are
@@ -135,6 +135,33 @@ count verifies that the output keeps a valid zero.
 }
 ```
 
-Add native tests for missing keys and upstream failures. Confirm that missing
-keys prevent the second batch. Follow the [verification skill](../../vmcp-verify/SKILL.md)
+Save this native test in `internal/tools/overview/handler_test.go`. It guards
+against issuing a second batch with missing keys.
+
+```go
+package overview
+
+import (
+    "encoding/json"
+    "testing"
+
+    "github.com/bishoku/vmcp-tools/sdk"
+)
+
+func TestMissingMapping(t *testing.T) {
+    calls := 0
+    c := sdk.Context{Batch: func(req []sdk.Request) ([]json.RawMessage, error) {
+        calls++
+        if calls != 1 || len(req) != 1 || req[0].Name != "repository" {
+            t.Fatalf("unexpected batch %d", calls)
+        }
+        return []json.RawMessage{json.RawMessage(`{"name":"Demo","jiraKey":"DEM","sonarKey":""}`)}, nil
+    }}
+    if _, err := Handle(c, Input{Slug: "demo"}); err == nil || calls != 1 {
+        t.Fatalf("expected a mapping error after one batch, got %v after %d", err, calls)
+    }
+}
+```
+
+Also test upstream failures. Follow the [verification skill](../../vmcp-verify/SKILL.md)
 and report the logical bindings the gateway operator needs.

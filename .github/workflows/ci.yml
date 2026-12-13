@@ -52,6 +52,11 @@ jobs:
           go vet ./...
           go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -scan module -C cmd/vmcp-tools
           test -z "$(gofmt -l cmd internal)"
+      - name: Check Cobra reference, links and plugin tutorials
+        run: |
+          (cd cli && go run ./internal/docgen -check)
+          (cd cli && go build -o "$RUNNER_TEMP/vmcp-tools" ./cmd/vmcp-tools)
+          python3 -B scripts/check-docs.py --cli "$RUNNER_TEMP/vmcp-tools"
       - name: Exercise native and TinyGo paths
         working-directory: cli
         run: VMCP_TEST_TINYGO=1 go test -race -count=1 ./...

@@ -45,7 +45,7 @@ repeated calls with different inputs where relevant.
 
 Use `vmcp-tools composite-rest dependency mock ALIAS` for a draft batch entry.
 Replace placeholders with synthetic values that satisfy the actual contract.
-Replace the starter in internal/tools/<package>/testdata/success.json. Each JSON file has name, input, batches and want. The directory identifies the tool.
+Replace the starter in internal/tools/<package>/testdata/success.json. Each file holds one scenario or an array. Each scenario has name, input, batches and want. The directory identifies the tool.
 Separate sequential calls into successive batches. Put parallel calls in
 one batch in submission order. Use logical aliases and projected replies.
 Set `want` to the handler's JSON value before the gateway adds its MCP wrapper.
@@ -54,10 +54,25 @@ See the [worked fixture](../vmcp-compose/references/repository-overview.md).
 List scenarios with `vmcp-tools composite-rest mock --list`. Use `mock --lint`
 to catch schema errors before compiling. Unpinned REST replies remain unchecked.
 
+## Verify the project
+
+From the project root, after intentional regeneration, run
+
+```sh
+vmcp-tools composite-rest mock --list -o json
+vmcp-tools composite-rest mock --lint -o json
+vmcp-tools composite-rest verify --require-tests --non-interactive -o json
+```
+
+Use `doctor` with the selected compiler for environment failures. Never
+start `mock --watch` in an unattended task unless requested. A failing
+verification can include a digest. Check the exit code and require every
+stage to pass before treating that digest as verified. Preserve stderr when
+output is missing. Report the failed stage and distinguish skipped stages.
+
 ## Build and test the artifact
 
-For a single fresh verification run use
-`vmcp-tools composite-rest verify --require-tests -o json`. This checks generated
+The verification command checks generated
 Go, runs native tests and exercises a temporary validated package. Check the
 exit status and all stages before using its sha256. Omit --require-tests only
 when missing tests are acceptable and report any warnings. Use --tool NAME
@@ -69,9 +84,6 @@ toolchains are available, these checks can run offline. Stop on failure and
 fix the cause before using the artifact. An older package may still exist.
 
 ```sh
-vmcp-tools composite-rest generate --check
-vmcp-tools composite-rest test
-vmcp-tools composite-rest check
 vmcp-tools composite-rest build
 vmcp-tools composite-rest validate
 vmcp-tools composite-rest mock --package dist/plugin.vmcp
@@ -95,7 +107,7 @@ vmcp-tools composite-rest publish --context dev --repository https://example.org
 
 Replace the example values. Use `--scope tenant` only for intended tenant-wide
 visibility. For authorized noninteractive uploads with all details supplied,
-append `--yes`. Publish rebuilds the package. Use the same compiler and inputs
+pass `--non-interactive --yes` only with explicit upload authorization. Publish rebuilds the package. Use the same compiler and inputs
 as the tested build and pass `--expect-sha256` with the successful verification digest to stop before upload on a mismatch. On an uncertain upload, inspect the catalog before retrying.
 
 Report the version ID and digest if uploaded. Include a mapping from each tool

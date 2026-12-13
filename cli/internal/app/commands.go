@@ -14,18 +14,29 @@ import (
 )
 
 func Run(args []string) error {
-	return execute(args, func() error {
-		// Preserve hand-authored c1 packages without rewriting their schemas.
-		if _, err := os.Stat(config); os.IsNotExist(err) {
-			if _, err := os.Stat("plugin.json"); err == nil {
-				return nil
-			}
+	return execute(args, prepareProject)
+}
+
+func prepareProject() error {
+	// Preserve hand-authored c1 packages without rewriting their schemas.
+	if _, err := os.Stat(config); os.IsNotExist(err) {
+		if _, err := os.Stat("plugin.json"); err == nil {
+			return nil
 		}
-		return syncManaged()
-	})
+	}
+	return syncManaged()
 }
 
 func execute(args []string, prepare func() error) error {
+	root := newRootCommand(prepare)
+	root.SetArgs(args)
+	return root.Execute()
+}
+
+// NewRootCommand builds the same command tree used by Run for documentation.
+func NewRootCommand() *cobra.Command { return newRootCommand(prepareProject) }
+
+func newRootCommand(prepare func() error) *cobra.Command {
 	version := moduleVersion()
 	if version == "" {
 		version = "(development)"
@@ -41,8 +52,7 @@ func execute(args []string, prepare func() error) error {
 	withinProject(composite)
 	root.AddCommand(composite, &cobra.Command{Use: "version", Short: "Print CLI and plugin ABI versions", Args: cobra.NoArgs, Run: func(c *cobra.Command, _ []string) { fmt.Fprintln(c.OutOrStdout(), root.Name(), root.Version) }})
 	requireInputs(root)
-	root.SetArgs(args)
-	return root.Execute()
+	return root
 }
 
 func newCompositeCommand(prepare func() error) *cobra.Command {
