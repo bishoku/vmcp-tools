@@ -1,7 +1,7 @@
 # Move a managed CLI v1 project to v2
 
 CLI v2 uses a new Go module path. Install the CLI with
-`go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.1`.
+`go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.2`.
 Keep the original project available for comparison. Existing c1 packages
 continue to use SDK v1.0.0. CLI v2 detects vmcp.json and requests manual migration.
 

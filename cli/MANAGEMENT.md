@@ -1,6 +1,8 @@
 # Discover upstreams and build with REST contracts
 
-Build CLI v2 from the repository root with `go install ./cli/cmd/vmcp-tools`.
+[Documentation](../docs/README.md) · [Configuration flags](../docs/cli/configuration.md) · [Dependency flags](../docs/cli/dependencies.md)
+
+[Install CLI v2](../docs/installation.md) or build from the repository root with `go install ./cli/cmd/vmcp-tools`.
 See the [migration guide](MIGRATION.md) for v1 projects.
 
 ## Connect

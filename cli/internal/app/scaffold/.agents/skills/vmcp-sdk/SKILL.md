@@ -14,12 +14,13 @@ go.mod if its SDK differs. Keep the pin unless an upgrade was requested.
 
 Work at the plugin root. For discovery and unresolved business rules use
 [compose](../vmcp-compose/SKILL.md). For an existing tool reuse its handler.
+Inspect the package path and fixtures with `vmcp-tools composite-rest status --tool NAME -o json`.
 For a new customer summary, substitute real names in these example commands.
 
 ```sh
 vmcp-tools composite-rest dependency inspect crm lookup --depth 2
-vmcp-tools composite-rest tool add summary
-vmcp-tools composite-rest dependency add customer --upstream crm --operation lookup --tool summary
+vmcp-tools composite-rest tool add summary --non-interactive
+vmcp-tools composite-rest dependency add customer --upstream crm --operation lookup --tool summary --non-interactive
 vmcp-tools composite-rest dependency inspect customer
 ```
 
@@ -123,10 +124,19 @@ func TestSummary(t *testing.T) {
 }
 ```
 
-Run gofmt on edited files, go mod tidy when needed, then
-`vmcp-tools composite-rest generate`, `vmcp-tools composite-rest tool describe summary`
-and `go test ./...`. Review public schemas and declared aliases. Follow
-[verify](../vmcp-verify/SKILL.md) for TinyGo checks and package mocks.
+Format edited Go files and run go mod tidy when imports change. Review the
+proposed file list before generating. After replacing the starter fixture, run
+
+```sh
+vmcp-tools composite-rest generate --diff
+vmcp-tools composite-rest generate
+vmcp-tools composite-rest tool describe summary
+vmcp-tools composite-rest test --tool summary
+vmcp-tools composite-rest mock --lint --tool summary -o json
+```
+
+Inspect public fields and aliases. A successful native command can run zero
+tests. Follow [verify](../vmcp-verify/SKILL.md) for full verification and WASM scenarios.
 Publish only with explicit authorization.
 
 

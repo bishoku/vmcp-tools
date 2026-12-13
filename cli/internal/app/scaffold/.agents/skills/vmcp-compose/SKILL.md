@@ -10,7 +10,8 @@ All shell examples run at the plugin root. Substitute discovered names.
 
 ## Establish the contract
 
-1. List pins with `vmcp-tools composite-rest dependency list`. Inspect selected aliases, existing handlers, tests and tool testdata. Check
+1. Start with `vmcp-tools composite-rest status -o json` or add `--tool NAME` for
+   an existing tool. Inspect diagnostics and fixture paths. List pins with `vmcp-tools composite-rest dependency list`. Inspect selected aliases, existing handlers, tests and tool testdata. Check
    `vmcp-tools version` and command help for installed capabilities. Preserve
    the project's SDK pin and unrelated tools. Reuse an existing handler when appropriate.
 2. Extract the requested input, exact output shape and example values. For
@@ -73,14 +74,15 @@ an authorized operator.
 
 ## Implement
 
-Prefer explicit arguments in agent sessions. For a new tool, scaffold once.
+Use `--non-interactive` with explicit arguments in agent sessions. For a new tool, scaffold once.
 For each selected operation bind a short logical alias. Reuse compatible aliases
 and repeat `--tool` when several tools share a dependency.
 
 ```sh
-vmcp-tools composite-rest status
-vmcp-tools composite-rest tool add overview
-vmcp-tools composite-rest dependency add repository --upstream bitbucket --operation getRepository --tool overview
+vmcp-tools composite-rest tool list -o json
+vmcp-tools composite-rest tool add overview --non-interactive
+vmcp-tools composite-rest dependency add repository --upstream bitbucket --operation getRepository --tool overview --non-interactive
+vmcp-tools composite-rest generate --diff
 vmcp-tools composite-rest generate
 vmcp-tools composite-rest tool describe overview
 ```
@@ -91,5 +93,15 @@ when importing internal/gen/dependencies/<alias>. Shared domain packages can
 live under internal. Keep each tool independent. Replace the starter scenario
 in its testdata directory. Regenerate and inspect the public schema after edits.
 Bound loops and pagination. Confirm truncation and partial failure semantics.
+
+## Review changes to existing projects
+
+Before a requested refresh, use `dependency diff ALIAS -o json` under
+`vmcp-tools composite-rest`. Review risks and all affected tools. Preview
+`dependency sync ALIAS --dry-run` with the same context and owner flags.
+Apply with `dependency sync ALIAS --expect-hash HASH` using the reviewed
+remoteHash only when the refresh is in scope. Stop if the hash differs.
+Preview requested removals with `tool remove NAME --dry-run`. Check that the
+archive and YAML changes cover only the intended tool.
 
 Continue with [implementation](../vmcp-sdk/SKILL.md) and [verification](../vmcp-verify/SKILL.md).

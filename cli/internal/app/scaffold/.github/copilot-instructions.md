@@ -1,7 +1,8 @@
-Read [AGENT.md](../AGENT.md) at the repository root before working on this
-vMCP plugin. Follow the relevant project skills linked there. Open those files
-directly when automatic skill discovery is unavailable.
+Read [AGENT.md](../AGENT.md) at the repository root first.
 
-For Go handlers, read the project SDK guide at .agents/skills/vmcp-sdk/SKILL.md from the project root. Use compact discovery before requesting full schemas.
-
-Use CLI v2. Start with vmcp.yaml and the selected internal/tools package. Keep generated clients, contracts and WASM exports under CLI control.
+Work from the plugin root. Start with `vmcp-tools version` and
+`vmcp-tools composite-rest status -o json`. Use `--non-interactive` in scripts.
+Open the relevant files under `.agents/skills/` directly when needed.
+Use vmcp-compose for discovery, vmcp-sdk before editing Go and vmcp-verify
+before delivery. Run full verification even after a focused check.
+Publish only on explicit request.

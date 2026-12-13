@@ -126,21 +126,25 @@ func TestRepositoryOverviewGuide(t *testing.T) {
 	must("config", "set-context", "demo", "--server", server.URL)
 	must("composite-rest", "initialize", "example.org/summary")
 	t.Chdir("summary")
-	block := func(path, language string) string {
+	block := func(path, language string, index int) string {
 		t.Helper()
 		b, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, rest, ok := strings.Cut(string(b), "```"+language+"\n")
+		blocks := strings.Split(string(b), "```"+language+"\n")
+		if len(blocks) <= index {
+			t.Fatalf("missing %s block %d in %s", language, index, path)
+		}
+		rest := blocks[index]
 		body, _, end := strings.Cut(rest, "```")
-		if !ok || !end {
+		if !end {
 			t.Fatalf("missing %s example in %s", language, path)
 		}
 		return body
 	}
-	commands := func(path string) {
-		for _, line := range strings.Split(strings.TrimSpace(block(path, "sh")), "\n") {
+	commands := func(path string, index int) {
+		for _, line := range strings.Split(strings.TrimSpace(block(path, "sh", index)), "\n") {
 			args := strings.Fields(line)
 			if len(args) < 2 || args[0] != "vmcp-tools" {
 				t.Fatalf("unexpected command %q", line)
@@ -148,10 +152,13 @@ func TestRepositoryOverviewGuide(t *testing.T) {
 			must(args[1:]...)
 		}
 	}
-	commands(exampleGuide)
+	commands(exampleGuide, 1)
 	server.Close()
+	if err := os.WriteFile("internal/tools/overview/handler_test.go", []byte(block(exampleGuide, "go", 2)), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for name, lang := range map[string]string{toolFile("overview"): "go", "internal/tools/overview/testdata/success.json": "json"} {
-		if err := os.WriteFile(name, []byte(block(exampleGuide, lang)), 0600); err != nil {
+		if err := os.WriteFile(name, []byte(block(exampleGuide, lang, 1)), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -159,7 +166,8 @@ func TestRepositoryOverviewGuide(t *testing.T) {
 		t.Fatal(err)
 	}
 	must("composite-rest", "generate")
-	commands(".agents/skills/vmcp-verify/SKILL.md")
+	commands(".agents/skills/vmcp-verify/SKILL.md", 1)
+	commands(".agents/skills/vmcp-verify/SKILL.md", 2)
 }
 
 func TestGuideUpdate(t *testing.T) {
@@ -227,5 +235,40 @@ func exerciseSDKGuide(t *testing.T) {
 		must("build")
 		must("validate", "dist/plugin.vmcp")
 		must("mock", "--package", "dist/plugin.vmcp")
+	}
+}
+
+func TestV201GuideRefresh(t *testing.T) {
+	dir := t.TempDir()
+	old := `# vMCP project instructions
+
+Read [AGENT.md](AGENT.md) before working on this plugin. Follow its linked
+project skills for the requested task, opening the files directly as needed.
+
+For Go handlers, read the project SDK guide at .agents/skills/vmcp-sdk/SKILL.md from the project root. Use compact discovery before requesting full schemas.
+
+Use CLI v2. Start with vmcp.yaml and the selected internal/tools package. Keep generated clients, contracts and WASM exports under CLI control.
+`
+	file := filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(file, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, preview := range []bool{true, false} {
+		var out bytes.Buffer
+		if err := syncGuides(dir, preview, true, &out); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if preview && string(data) != old || !preview && !bytes.Contains(data, []byte("status -o json")) {
+			t.Fatal(out.String())
+		}
+	}
+	for name := range v201Guides {
+		if knownGuide(name, []byte(old+"local instructions")) {
+			t.Fatalf("accepted edited %s", name)
+		}
 	}
 }
