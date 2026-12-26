@@ -5,7 +5,7 @@
 Install Go 1.27.5 or later. To install the released CLI into your Go binary directory, run
 
 ```sh
-go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.2
+go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.3
 bin=$(go env GOBIN)
 export PATH="${bin:-$(go env GOPATH)/bin}:$PATH"
 vmcp-tools version

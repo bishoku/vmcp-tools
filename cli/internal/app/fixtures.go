@@ -130,12 +130,28 @@ func (s scenario) lint(entry contract.Tool, p project, c *cobra.Command) error {
 			if err := toolschema.Compile(pin.Input).Validate(call.Args); err != nil {
 				return fmt.Errorf("batch %d call %d %s args: %w", i+1, j+1, call.Name, err)
 			}
-			if err := toolschema.Compile(pin.Output).Validate(call.Reply); err != nil {
+			if err := validateReply(pin.Output, call.Reply); err != nil {
 				return fmt.Errorf("batch %d call %d %s reply: %w", i+1, j+1, call.Name, err)
 			}
 		}
 	}
 	return nil
+}
+
+// Pins hold the inner result. Keep object schemas at their original root
+// for local references. Other JSON values need the MCP result envelope
+// because toolschema.Compile requires a top-level object.
+func validateReply(output, reply json.RawMessage) error {
+	var root struct{ Type string }
+	if json.Unmarshal(output, &root) == nil && root.Type == "object" {
+		return toolschema.Compile(output).Validate(reply)
+	}
+	wrapped, err := json.Marshal(object(schema{"result": output}, []string{"result"}))
+	if err != nil {
+		return err
+	}
+	tool := toolschema.PluginTool{OutputSchema: wrapped}
+	return tool.ValidateOutput(reply)
 }
 
 // Find the first differing JSON pointer without converting integer IDs to floats.
