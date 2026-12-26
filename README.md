@@ -5,10 +5,10 @@ Build several tools into one WASM package, test it with mock REST responses and
 upload the checked package through the admin console or the CLI.
 
 Install CLI v2 with Go 1.27.5 or later using
-`go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.2`.
+`go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.3`.
 To build from this checkout, run `go install ./cli/cmd/vmcp-tools`. For existing projects follow the
 [manual migration guide](cli/MIGRATION.md). The SDK uses root tags such as
-`v1.0.0`. CLI v2 uses module suffix `/cli/v2` and tags such as `cli/v2.0.2`.
+`v1.0.0`. CLI v2 uses module suffix `/cli/v2` and tags such as `cli/v2.0.3`.
 See [release procedures](RELEASING.md).
 
 ## Try a plugin locally
@@ -37,7 +37,7 @@ Start with the [documentation index](docs/README.md) or look up a command in the
 | Diagnose an issue | [Troubleshooting](docs/troubleshooting.md) · [Diagnostic codes](docs/reference/diagnostics.md) |
 | Understand the runtime | [Compatibility, stateless checks and compiler behavior](docs/reference/compatibility.md) |
 
-See the [release notes](cli/release-notes/v2.0.2.md) and [Apache 2.0 license](LICENSE).
+See the [release notes](cli/release-notes/v2.0.3.md) and [Apache 2.0 license](LICENSE).
 
 ## Prebuilt CLI archives
 
@@ -50,7 +50,7 @@ Verify the Apple Silicon download with Cosign 3. For a manual backfill from main
 
 ```sh
 set -eu
-tag=v2.0.2
+tag=v2.0.3
 ref=refs/tags/cli/$tag
 archive="vmcp-tools_${tag}_darwin_arm64.tar.gz"
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \

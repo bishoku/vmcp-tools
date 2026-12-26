@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.5'
-      - run: go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.2
+      - run: go install github.com/bishoku/vmcp-tools/cli/v2/cmd/vmcp-tools@v2.0.3
       - name: Verify tracked sources, tests and WASM
         run: |
           vmcp-tools composite-rest verify --compiler go --require-tests --non-interactive -o json > verification.json
